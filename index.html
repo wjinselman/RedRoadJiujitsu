@@ -26,7 +26,7 @@
 <meta content="https://redroadbjj.com/assets/red-road-social-share.jpg" name="twitter:image">
 <link rel="stylesheet" href="prod14.css?v=54-member-nav">
 <link rel="stylesheet" href="premium.css?v=54-member-nav">
-<script src="mobile-nav.js?v=68" defer=""></script><meta name="theme-color" content="#07080a"><link rel="stylesheet" href="experience.css?v=56"><script src="experience.js?v=54-member-nav" defer=""></script><script src="analytics.js?v=54-member-nav" defer></script><link rel="stylesheet" href="privacy.css?v=54-member-nav"><link rel="preload" as="image" href="assets/hero-mobile-r67.webp" media="(max-width:700px)">
+<script src="mobile-nav.js?v=20261215" defer=""></script><meta name="theme-color" content="#07080a"><link rel="stylesheet" href="experience.css?v=56"><script src="experience.js?v=54-member-nav" defer=""></script><script src="analytics.js?v=20261215" defer></script><link rel="stylesheet" href="privacy.css?v=20261215"><link rel="preload" as="image" href="assets/hero-mobile-r67.webp" media="(max-width:700px)">
 <link rel="preload" as="image" href="assets/bullyproof-training-background-r67.webp" media="(min-width:701px)">
 <style>
 .member-setup-note[hidden]{display:none!important}
@@ -90,8 +90,8 @@
 }
 </style>
 <style id="judo-program-photo">
-.home-page #programs .program-judo { --program-image:url('judo-action-20261021.png'); --program-position:55% center; }
-.home-page #programs .program-judo::before { background-image:url('judo-action-20261021.png') !important; background-position:55% center; }
+.home-page #programs .program-judo { --program-image:url('judo-720.webp'); --program-position:55% center; }
+.home-page #programs .program-judo::before { background-image:url('judo-720.webp') !important; background-position:55% center; }
 </style>
 <style id="student-review-styles">
 #testimonials .rr-review-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; }
@@ -113,7 +113,14 @@
 <link rel="stylesheet" href="homepage-contained.css?v=20261031">
 <link rel="stylesheet" href="veterans-november.css?v=20261102-red">
 <script src="veterans-november.js?v=20261102" defer></script>
-</head>
+<style>
+@media(min-width:701px) and (min-resolution:1.5dppx), (min-width:1500px){
+.home-page #programs .program-judo::before{background-image:url('judo-1440.webp')!important}}
+.rr-program-guide{display:flex;justify-content:center;flex-wrap:wrap;gap:12px 24px;margin:24px auto 0}
+.rr-program-guide a,.local-copy .rr-program-guide a{color:#fff;text-decoration:underline;text-decoration-color:#ef4555;text-underline-offset:5px;min-height:44px;display:inline-flex;align-items:center}
+.home-page #pricing .price .pricing-action{margin-top:auto!important;min-height:44px;white-space:normal!important;max-width:100%;text-align:center}
+.home-page #pricing .price > span:last-of-type{padding-bottom:18px!important}
+</style></head>
 <body class="home-page">
 <div aria-hidden="true" class="site-emblem-bg site-emblem-bg-left"></div>
 <div aria-hidden="true" class="site-emblem-bg">
@@ -270,7 +277,7 @@
 <div class="kicker">A Place to Begin</div>
 <h2>Choose Your <span class="red">Path.</span>
 </h2>
-<p>Find the right program, see the schedule, and begin enrollment in one clear step.</p>
+<p>Find the right program, see the schedule, and begin enrollment in one clear step.</p><div class="rr-program-guide"><a href="kids-jiu-jitsu.html">Kids classes &amp; parent guide</a><a href="judo.html">Judo schedule &amp; membership</a></div>
 </div>
 <div class="program-grid">
 <a class="program-card program-judo" href="enroll.html?program=judo">
@@ -334,7 +341,7 @@
 <h3>No Experience Necessary</h3>
 <p>New students are welcome. Start where you are and build from there.</p>
 </div>
-<a class="btn btn-red" href="waiver.html?trial=1">Book First Class</a>
+<a class="btn btn-red" href="waiver.html?trial=1">Try a Free Class</a>
 </article>
 <p class="schedule-note">Questions about what to wear or bring? We’ll walk you through everything before your first class.</p>
 </div>
@@ -389,24 +396,28 @@
 <strong>$135</strong>
 <span>per month</span>
 <span class="membership-benefit">&#10003; Judo classes included</span>
+<a class="pricing-action" href="enroll.html?program=adult">Choose Adults <span aria-hidden="true">→</span></a>
 </article>
 <article class="price">
 <h3>Kids</h3>
 <strong>$90</strong>
 <span>per month</span>
 <span class="membership-benefit">&#10003; Judo classes included</span>
+<a class="pricing-action" href="family.html">Enroll a Child <span aria-hidden="true">→</span></a>
 </article>
 <article class="price">
 <h3>Military · Law Enforcement · First Responders</h3>
 <strong>$100</strong>
 <span>per month</span>
 <span class="membership-benefit">&#10003; Judo classes included</span>
+<a class="pricing-action" href="enroll.html?program=service">Service Plan <span aria-hidden="true">→</span></a>
 </article>
 <article class="price">
 <h3>Family Package</h3>
 <strong>$300</strong>
 <span>monthly cap · 100% disabled veterans train free</span>
 <span class="membership-benefit">&#10003; Judo classes included</span>
+<a class="pricing-action" href="family.html">My Family <span aria-hidden="true">→</span></a>
 </article>
 <article class="price price-women">
 <h3>Women’s Class</h3>

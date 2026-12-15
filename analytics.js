@@ -1,6 +1,6 @@
 /* Optional analytics cookies on public marketing pages only. No account or waiver tracking. */
 (() => {
-  const publicPages = new Set(["/","/index.html","/jiu-jitsu-ardmore-ok.html","/jiu-jitsu-davis-ok.html","/jiu-jitsu-dickson-ok.html","/jiu-jitsu-healdton-ok.html","/jiu-jitsu-lone-grove-ok.html","/jiu-jitsu-madill-ok.html","/jiu-jitsu-marietta-ok.html","/jiu-jitsu-pauls-valley-ok.html","/jiu-jitsu-ringling-ok.html","/jiu-jitsu-sulphur-ok.html","/jiu-jitsu-thackerville-ok.html","/jiu-jitsu-wilson-ok.html","/jiu-jitsu-wynnewood-ok.html","/story.html"]);
+  const publicPages = new Set(["/kids-jiu-jitsu.html","/judo.html","/","/index.html","/jiu-jitsu-ardmore-ok.html","/jiu-jitsu-davis-ok.html","/jiu-jitsu-dickson-ok.html","/jiu-jitsu-healdton-ok.html","/jiu-jitsu-lone-grove-ok.html","/jiu-jitsu-madill-ok.html","/jiu-jitsu-marietta-ok.html","/jiu-jitsu-pauls-valley-ok.html","/jiu-jitsu-ringling-ok.html","/jiu-jitsu-sulphur-ok.html","/jiu-jitsu-thackerville-ok.html","/jiu-jitsu-wilson-ok.html","/jiu-jitsu-wynnewood-ok.html","/story.html"]);
   const privacyPage = location.pathname === '/privacy.html';
   if ((!publicPages.has(location.pathname) && !privacyPage) || window.redRoadConsentReady) return;
   window.redRoadConsentReady = true;
@@ -64,13 +64,15 @@
   panel.id='rr-cookie-notice';
   panel.setAttribute('aria-label','Optional website analytics');
   const msg=document.createElement('p');
-  msg.textContent='Allow optional Google Analytics and Microsoft Clarity cookies to help us improve our public website, or decline analytics. Before you choose, we use limited cookieless measurement on public pages. Advertising cookies stay off.';
+  msg.textContent='Google Analytics and Microsoft Clarity use limited cookieless measurement until you choose. Advertising cookies stay off.';
   const actions=document.createElement('div');actions.className='rr-cookie-actions';
-  const accept=document.createElement('button');accept.type='button';accept.textContent='Allow analytics';
+  const accept=document.createElement('button');accept.type='button';accept.textContent='Allow cookies';
   const reject=document.createElement('button');reject.type='button';reject.textContent='Decline analytics';
   const policy=document.createElement('a');policy.href='/privacy.html';policy.textContent='Privacy policy';
   const status=document.createElement('p');status.setAttribute('role','status');
-  actions.append(accept,reject);panel.append(msg,actions,policy,status);document.body.appendChild(panel);
+  actions.append(accept,reject);panel.append(msg,actions,policy,status);const hero=document.querySelector('main > .hero, main > .local-hero, main > .program-intro');
+  if(hero)hero.after(panel);
+  else (document.querySelector('footer')||document.body).appendChild(panel);
   panel.hidden=privacyPage || choice!==null;
   const buttons=[...document.querySelectorAll('[data-cookie-settings]')];
   if(!buttons.length){
@@ -78,7 +80,7 @@
     const btn=document.createElement('button');btn.type='button';btn.textContent='Analytics preferences';footer.appendChild(btn);document.body.appendChild(footer);buttons.push(btn);
   }
   function show(open){panel.hidden=!open;buttons.forEach(b=>b.setAttribute('aria-expanded',String(open)));}
-  buttons.forEach(b=>{b.hidden=false;b.setAttribute('aria-expanded',String(!panel.hidden));b.addEventListener('click',()=>{show(panel.hidden);if(!panel.hidden)accept.focus({preventScroll:true});});});
+  buttons.forEach(b=>{b.hidden=false;b.setAttribute('aria-expanded',String(!panel.hidden));b.addEventListener('click',()=>{show(panel.hidden);if(!panel.hidden){panel.scrollIntoView({block:"center"});accept.focus({preventScroll:true});}});});
   function select(next){
     choice=next;
     let persisted=false;

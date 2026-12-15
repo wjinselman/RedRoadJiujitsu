@@ -133,7 +133,7 @@
       }));
     }).catch(() => {});
   }
-  import('./weekly-updates.js?v=56').catch(error => {
+  import('./weekly-updates.js?v=20261215').catch(error => {
     window.RRDiagnostics?.report(error,'updates-load',0,{file:'weekly-updates.js'});
     document.querySelectorAll('[data-gym-updates]').forEach(button => button.addEventListener('click', event => {
       event.preventDefault(); alert('Updates could not load. Please refresh and try again.');

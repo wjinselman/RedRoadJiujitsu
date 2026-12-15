@@ -6,7 +6,12 @@ export async function openWeeklyUpdate(){
  if(!dialog){dialog=make('dialog','');dialog.className='weekly-update-dialog';dialog.setAttribute('aria-labelledby','weekly-title');const heading=make('h2','Gym Updates');heading.id='weekly-title';const body=make('p','');body.id='weekly-body';body.setAttribute('role','status');const stamp=make('p','');stamp.id='weekly-stamp';const close=make('button','Close');close.type='button';close.className='btn btn-dark';close.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>lastFocus?.focus());dialog.append(heading,body,stamp,close);document.body.append(dialog)}
  if(dialog.open)return;lastFocus=document.activeElement;dialog.showModal();const body=dialog.querySelector('#weekly-body'),heading=dialog.querySelector('h2'),stamp=dialog.querySelector('#weekly-stamp');heading.textContent='Gym Updates';body.textContent='Loading the latest update…';stamp.textContent='';
  if(loading)return;loading=true;
- try{const api=await sdk();if(!api.db)throw Error('Not configured');const snap=await api.getDocFromServer(api.doc(api.db,'publicContent','weeklyUpdate'));const data=snap.exists()?snap.data():null;heading.textContent=data?.published?data.title:'Gym Updates';body.textContent=data?.published?data.body:'No announcement right now. Check back for class changes and gym news.';stamp.textContent=data?.published&&data.updatedAt?.toDate?'Updated '+data.updatedAt.toDate().toLocaleDateString():'';}
+ try{const api=await sdk();if(!api.db)throw Error('Not configured');const snap=await api.getDocFromServer(api.doc(api.db,'publicContent','weeklyUpdate'));const current=snap.exists()?snap.data():null;
+ // Retire only the Nov 2026 banner reminder. Preserve any later editor update.
+ const expired=current?.body?.trim()==='Veterans Appreciation Month! Check the top banner for details! See you on the mats!' &&
+   current.updatedAt?.toDate?.().getTime()<Date.parse('2026-12-01T06:00:00Z');
+ const data=expired?null:current;
+ heading.textContent=data?.published?data.title:'Gym Updates';body.textContent=data?.published?data.body:'No announcement right now. Check back for class changes and gym news.';stamp.textContent=data?.published&&data.updatedAt?.toDate?'Updated '+data.updatedAt.toDate().toLocaleDateString():'';}
  catch(error){body.textContent=error?.code==='permission-denied'?'No announcement is available right now.':'Updates could not load. Close this window and try again when connected.'}finally{loading=false}
 }
 document.addEventListener('click',event=>{const trigger=event.target.closest('[data-gym-updates]');if(trigger){event.preventDefault();openWeeklyUpdate();}});

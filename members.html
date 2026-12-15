@@ -23,7 +23,7 @@
 
 <link rel="stylesheet" href="premium.css?v=54-member-nav">
 
-<script src="mobile-nav.js?v=68" defer=""></script><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="experience.css?v=56"><script src="experience.js?v=54-member-nav" defer=""></script><style>#member-setup-dialog::backdrop{background:rgba(0,0,0,.75)}#member-setup-dialog p{line-height:1.5;overflow-wrap:anywhere}</style>
+<script src="mobile-nav.js?v=20261215" defer=""></script><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="experience.css?v=56"><script src="experience.js?v=54-member-nav" defer=""></script><style>#member-setup-dialog::backdrop{background:rgba(0,0,0,.75)}#member-setup-dialog p{line-height:1.5;overflow-wrap:anywhere}</style>
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
@@ -35,6 +35,13 @@
 .member-page .portal-hero.compact p{font-size:15px!important;line-height:1.5!important;margin:0}
 .member-page .portal-section{padding-top:18px!important}
 @media(max-width:600px){.member-page .portal-hero.compact{padding:18px 0 12px!important}.member-page .portal-section{padding-top:10px!important}}
+</style><style>
+#member-setup-dialog{padding:0 20px 22px!important;scroll-padding-top:72px}
+.setup-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;position:sticky;top:0;background:#111318;padding:8px 0;z-index:5;border-bottom:1px solid #414348}
+#rr-existing{font:inherit;font-size:14px;background:none;border:0;color:#fff;text-decoration:underline;cursor:pointer;min-height:44px;text-align:left}
+#member-setup-close{width:auto;flex:none;min-height:44px;padding:8px 12px}
+#member-setup-dialog #rr-plan{color:#fff;border-left:3px solid #df2333;padding-left:10px;font-size:15px;font-weight:700;margin:16px 0}
+#member-setup-title{margin:16px 0 10px;font-size:clamp(21px,4vw,28px)}
 </style></head>
 
 <body class="member-page"><noscript>&lt;p style="padding:16px;background:#241116;color:white"&gt;JavaScript is required for secure sign-in, check-in and waiver submission. Please enable it before completing a form.&lt;/p&gt;</noscript>
@@ -155,7 +162,7 @@
 </div>
 
 <dialog id="member-setup-dialog" aria-labelledby="member-setup-title" style="background:#111318;color:#fff;border:1px solid #633039;border-radius:14px;padding:24px;width:min(440px,calc(100% - 32px));max-height:90dvh;overflow-y:auto;box-sizing:border-box">
-<h2 id="member-setup-title">Set Up Your Member Account</h2>
+<div class="setup-tools"><button type="button" id="rr-existing">Already a member? Sign in</button><button id="member-setup-close" class="btn btn-dark" type="button">Close</button></div><p id="rr-plan" hidden></p><h2 id="member-setup-title">Set Up Your Member Account</h2>
 <p id="member-setup-intro">Already training here or ready to join? Create your website login below. Use the email Red Road has on file if you are already on the roster. We’ll send a verification email. No payment is collected during setup.</p>
 <form id="member-setup-form" class="portal-form" method="post" data-service-form>
 <label for="member-setup-email">Your email address</label>
@@ -171,7 +178,7 @@
 <button id="member-setup-recheck" class="btn btn-red btn-full" type="button">I’ve verified my email</button>
 <button id="member-setup-resend" class="btn btn-dark btn-full" type="button">Resend verification</button>
 </div>
-<button id="member-setup-close" class="btn btn-dark" type="button">Close</button><p id="member-setup-message" role="status" aria-live="polite"></p>
+<p id="member-setup-message" role="status" aria-live="polite"></p>
 </dialog>
 <p class="portal-hint" id="member-signin-hint">Already have a login? Sign in with your existing email and password. First time? Use the account setup button above. Parents can create one login for their children.</p>
 
@@ -357,4 +364,15 @@
 
 
 
-</body></html>
+<script>
+(()=>{
+ const params=new URLSearchParams(location.search);
+ const label=new Map([['adult','Adult Jiu Jitsu · $135/month'],['service','Military, law enforcement & first responders · $100/month'],['judo','Judo Only · $80/month']]).get(params.get('program'));
+ const plan=document.getElementById('rr-plan');
+ if(label&&!params.has('family')){plan.textContent=label;plan.hidden=false}
+ document.getElementById('rr-existing').addEventListener('click',()=>{
+ document.getElementById('member-setup-close').click();
+ document.querySelector('input[type=email]:not(dialog input):not([hidden])')?.focus()
+ });
+})();
+</script></body></html>

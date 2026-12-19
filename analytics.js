@@ -1,6 +1,6 @@
 /* Optional analytics cookies on public marketing pages only. No account or waiver tracking. */
 (() => {
-  const publicPages = new Set(["/kids-jiu-jitsu.html","/judo.html","/","/index.html","/jiu-jitsu-ardmore-ok.html","/jiu-jitsu-davis-ok.html","/jiu-jitsu-dickson-ok.html","/jiu-jitsu-healdton-ok.html","/jiu-jitsu-lone-grove-ok.html","/jiu-jitsu-madill-ok.html","/jiu-jitsu-marietta-ok.html","/jiu-jitsu-pauls-valley-ok.html","/jiu-jitsu-ringling-ok.html","/jiu-jitsu-sulphur-ok.html","/jiu-jitsu-thackerville-ok.html","/jiu-jitsu-wilson-ok.html","/jiu-jitsu-wynnewood-ok.html","/story.html"]);
+  const publicPages = new Set(["/adult-jiu-jitsu.html","/kids-jiu-jitsu.html","/judo.html","/","/index.html","/jiu-jitsu-ardmore-ok.html","/jiu-jitsu-davis-ok.html","/jiu-jitsu-dickson-ok.html","/jiu-jitsu-healdton-ok.html","/jiu-jitsu-lone-grove-ok.html","/jiu-jitsu-madill-ok.html","/jiu-jitsu-marietta-ok.html","/jiu-jitsu-pauls-valley-ok.html","/jiu-jitsu-ringling-ok.html","/jiu-jitsu-sulphur-ok.html","/jiu-jitsu-thackerville-ok.html","/jiu-jitsu-wilson-ok.html","/jiu-jitsu-wynnewood-ok.html","/story.html"]);
   const privacyPage = location.pathname === '/privacy.html';
   if ((!publicPages.has(location.pathname) && !privacyPage) || window.redRoadConsentReady) return;
   window.redRoadConsentReady = true;
@@ -34,7 +34,13 @@
     window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
     window.gtag('consent','default',consent(choice==='accepted'?'granted':'denied'));
     window.gtag('js', new Date());
-    window.gtag('config', 'G-64ZS7MSHJ0', {page_location:location.origin + location.pathname, allow_google_signals:false, allow_ad_personalization_signals:false});
+    // Only retain the known Google Business Profile campaign. Never send arbitrary query data.
+    const page = new URL(location.origin + location.pathname);
+    const tags = new URLSearchParams(location.search);
+    if (tags.get('utm_source') === 'google' && tags.get('utm_medium') === 'organic' && tags.get('utm_campaign') === 'gbp') {
+      page.search = 'utm_source=google&utm_medium=organic&utm_campaign=gbp';
+    }
+    window.gtag('config', 'G-64ZS7MSHJ0', {page_location:page.href, allow_google_signals:false, allow_ad_personalization_signals:false});
     const google = document.createElement('script');
     google.async = true;
     google.src = 'https://www.googletagmanager.com/gtag/js?id=G-64ZS7MSHJ0';
@@ -48,6 +54,12 @@
   }
   document.addEventListener('click', event => {
     if (excluded() || !started) return;
+    const textButton = event.target.closest?.('[data-text-jeff],a[href^="sms:"]');
+    if (textButton) {
+      const eventName = textButton.matches('[data-text-jeff]') ? 'contact_jeff_click' : 'click_text';
+      try { window.gtag('event',eventName); window.clarity('event',eventName); } catch {}
+      return;
+    }
     const link = event.target.closest?.('a[href]');
     if (!link) return;
     const url = new URL(link.href, location.href);

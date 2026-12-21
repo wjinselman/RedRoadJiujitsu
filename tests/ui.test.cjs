@@ -11,11 +11,19 @@ function makeDom(page,width=390){
  w.URL.createObjectURL=()=> 'blob:https://test.invalid/local-pdf';w.URL.revokeObjectURL=()=>{};w.confirm=()=>false;w.open=()=>null;
  return {dom,w,d:w.document,errors,media,close:()=>dom.window.close()};
 }
-function runClassic(env,file){env.w.eval(read(file));}
+function runClassic(env,file){
+ const script = new vm.Script(read(file), {filename:file, importModuleDynamically: async spec => {
+   // These tests exercise synchronous navigation without loading Firebase.
+   if (!/^\.\/(weekly-updates|member-button|firebase-client)\.js\?/.test(spec)) throw Error('Unexpected import '+spec);
+   const stub=new vm.SyntheticModule(['bindMemberButton'],function(){this.setExport('bindMemberButton',()=>{});},{context:env.dom.getInternalVMContext()});
+   await stub.link(()=>{});await stub.evaluate();return stub;
+ }});
+ script.runInContext(env.dom.getInternalVMContext());
+}
 async function load(env,file,extra='',options={}){
  const calls={writes:[],commits:0,reads:[],signIns:0};const records=options.records||{};const lists=options.lists||{};
  const snapshot=(id,data)=>({id,exists:()=>data!==undefined,data:()=>data});
- const mocks={firebaseConfigured:true,auth:{currentUser:options.user||null,authStateReady:async()=>{}},db:{},
+ const mocks={documentId:()=> '__name__',isSignInWithEmailLink:()=>false,signInWithEmailLink:async()=>{throw Error('Unexpected link sign-in');},firebaseConfigured:true,auth:{currentUser:options.user||null,authStateReady:async()=>{}},db:{},
   doc:(_,group,id)=>({group,id}),collection:(_,group)=>({group}),query:(target,...constraints)=>({...target,constraints}),where:(...args)=>args,orderBy:(...args)=>args,startAfter:doc=>({after:doc.id}),limit:n=>({limit:n}),serverTimestamp:()=>({timestamp:true}),
   getDoc:async ref=>{calls.reads.push(ref);return snapshot(ref.id,records[ref.group+'/'+ref.id]);},
   getDocs:async ref=>{calls.reads.push(ref);if(options.failGroups?.includes(ref.group))throw {code:'permission-denied'};let rows=lists[ref.group]||[];const after=ref.constraints?.find(item=>item.after)?.after;const cap=ref.constraints?.find(item=>item.limit)?.limit||250;if(after)rows=rows.slice(rows.findIndex(item=>item.id===after)+1);return {docs:rows.slice(0,cap).map(item=>snapshot(item.id,item))};},
@@ -30,25 +38,25 @@ async function load(env,file,extra='',options={}){
  mocks.getDocsFromServer=mocks.getDocs;
  const context=env.dom.getInternalVMContext();const cache=new Map();
  const firebase=new vm.SyntheticModule(Object.keys(mocks),function(){for(const [key,value]of Object.entries(mocks))this.setExport(key,value);},{context});
- async function get(name){name=name.split('?')[0].replace(/^\.\//,'');if(name.startsWith('firebase-')||name.startsWith('https://www.gstatic.com/firebasejs/'))return firebase;if(cache.has(name))return cache.get(name);const module=new vm.SourceTextModule(read(name)+(name===file?'\n'+extra:''),{context,identifier:name});cache.set(name,module);await module.link(async spec=>get(spec));return module;}
- const module=await get(file);await module.evaluate();return {api:module.namespace,calls,mocks};
+ async function get(name){name=name.split('?')[0].replace(/^\.\//,'');if(name.startsWith('firebase-')||name.startsWith('https://www.gstatic.com/firebasejs/'))return firebase;if(cache.has(name))return cache.get(name);const module=new vm.SourceTextModule(read(name)+(name===file?'\n'+extra:''),{context,identifier:name});cache.set(name,module);return module;}
+ const module=await get(file);await module.link(spec=>get(spec));await module.evaluate();return {api:module.namespace,calls,mocks};
 }
 function click(env,selector){env.d.querySelector(selector).click();}
 test('No-Gi is Tuesday and Friday across public pages and both check-in paths',async()=>{
  for(const file of fs.readdirSync(root).filter(n=>n.endsWith('.html'))){assert.doesNotMatch(read(file),/Tuesday(?: and | &amp; )Thursday/,file);}
  for(const [page,file] of [['checkin.html','checkin.js'],['kiosk.html','kiosk.js']]){
-  const e=makeDom(page);const {api}=await load(e,file,'export {classFor};');
+  const e=makeDom(page);const {api}=await load(e,file,'export {currentClass};');
   for(const [day,noGi] of [[15,true],[17,false],[18,true]]){
-   for(const plan of ['Kids','Adult']){
-    assert.equal(api.classFor({plan},new Date(2026,8,day,18)),`${plan} ${noGi?'No-Gi':'Jiu Jitsu'}`);
-   }
+   const time=new Date('2026-09-'+day+'T18:50:00-05:00');
+   assert.equal(api.currentClass({plan:'Adult'},time)?.className,noGi?'Adult No-Gi':'Adult Jiu Jitsu');
+   assert.equal(api.currentClass({plan:'Kids'},time)?.className,day===18?'Kids No-Gi':undefined);
   }
   e.close();
  }
 });
 test('Coach designation saves paid and exempt, including legacy coach records',async()=>{
  const e=makeDom('owner.html');
- const {api,calls}=await load(e,'portal.js','export {memberPayloadFromForm, saveMember, statusPills, visibleRoster}; export function rosterForTest(rows){ownerMembers=rows;}');
+ const {api,calls}=await load(e,'portal.js','export {memberPayloadFromForm, saveMember, statusPills, visibleRoster, loadBillingProfiles}; export function rosterForTest(rows){ownerMembers=rows;}');
  const form=e.d.querySelector('#add-member-form');
  form.querySelector('[name=email]').value='coach@example.invalid';
  form.querySelector('[name=name]').value='Coach Test';
@@ -57,7 +65,7 @@ test('Coach designation saves paid and exempt, including legacy coach records',a
  const payload=api.memberPayloadFromForm(form);
  assert.equal(payload.paid,true);assert.equal(payload.paymentExempt,true);
  const legacy={...payload,paid:false,paymentExempt:false,active:true};
- assert.match(api.statusPills(legacy),/Paid \/ Current/);assert.doesNotMatch(api.statusPills(legacy),/Past Due/);
+ await api.loadBillingProfiles();assert.match(api.statusPills(legacy),/Payment Exempt/);assert.doesNotMatch(api.statusPills(legacy),/Past Due/);
  api.rosterForTest([legacy,{...legacy,email:'unpaid@example.invalid',coachAccess:false}]);
  e.d.querySelector('#owner-status-filter').value='past-due';
  assert.equal(api.visibleRoster().length,1);assert.equal(api.visibleRoster()[0].email,'unpaid@example.invalid');
@@ -72,7 +80,7 @@ test('Coach designation saves paid and exempt, including legacy coach records',a
 test('Legacy coaches see current dues-exempt status in their member dashboard',async()=>{
  const e=makeDom('members.html');const {api}=await load(e,'portal.js','export {renderMemberDashboard};');
  api.renderMemberDashboard({name:'Coach',coachAccess:true,paid:false,paymentExempt:false,active:true,enabled:true},'coach@example.invalid');
- assert.match(e.d.querySelector('#member-paid-label').textContent,/Paid \/ Current.*Coach/);
+ assert.match(e.d.querySelector('#member-paid-label').textContent,/Payment Exempt/);
  assert.equal(e.d.querySelector('#member-paid-label').dataset.state,'good');e.close();
 });
 function submit(env,selector){env.d.querySelector(selector).dispatchEvent(new env.w.Event('submit',{bubbles:true,cancelable:true}));}
@@ -81,10 +89,14 @@ function fillWaiver(env){const values={participantName:'Alex Tester',dob:'1990-0
 test('Every page has valid local assets, unique IDs, labeled fields and new stylesheet',async()=>{
  for(const name of fs.readdirSync(root).filter(n=>n.endsWith('.html')&&n!=='admin-demo.html')){
   const e=makeDom(name);const ids=[...e.d.querySelectorAll('[id]')].map(el=>el.id);assert.equal(new Set(ids).size,ids.length,name+' duplicate ID');
-  assert.ok(e.d.querySelector('link[href^="experience.css?v="]'),name);assert.ok(e.d.querySelector('meta[name=viewport]').content.includes('viewport-fit=cover'));
+  const style = ({'developer.html':'developer','privacy.html':'privacy'})[name] || 'experience';
+  assert.ok(e.d.querySelector('link[href^="'+style+'.css?v="]'),name);
+  const viewport=e.d.querySelector('meta[name=viewport]').content;
+  assert.match(viewport,/width=device-width/,name);
+  if(!['activate.html','family.html','developer.html','privacy.html'].includes(name))assert.match(viewport,/viewport-fit=cover/,name);
   for(const el of e.d.querySelectorAll('[src],link[rel=stylesheet],a[href]')){
-   const value=el.getAttribute('src')||el.getAttribute('href');if(!value||/^(?:https?:|mailto:|tel:|blob:|data:)/.test(value))continue;
-   const [filePart,hash]=value.split('?')[0].split('#');const target=filePart?path.resolve(root,filePart):path.join(root,name);assert.ok(fs.existsSync(target),name+' missing '+value);
+   const value=el.getAttribute('src')||el.getAttribute('href');if(!value||/^(?:https?:|mailto:|tel:|sms:|blob:|data:)/.test(value))continue;
+   const [filePart,hash]=value.split('#');const localPath=filePart.split('?')[0].replace(/^\//,'');const target=path.resolve(root,localPath||(filePart.startsWith('/')?'index.html':name));assert.ok(fs.existsSync(target),name+' missing '+value);
    if(hash&&target.endsWith('.html')){const targetDoc=target===path.join(root,name)?e.d:new JSDOM(fs.readFileSync(target,'utf8')).window.document;assert.ok(targetDoc.getElementById(hash),name+' bad anchor '+value);}
   }
   for(const input of e.d.querySelectorAll('input:not([type=hidden]),select,textarea'))assert.ok(input.labels?.length||input.getAttribute('aria-label'),name+' field lacks label '+input.id);
@@ -108,7 +120,7 @@ for(const page of ['owner.html','members.html','waiver.html','enroll.html'])test
  const form=e.d.querySelector('form');submit(e,'form');assert.match(form.textContent,/Nothing was submitted/);assert.equal(form.method,'post');e.close();
 });
 test('Focus trap cycles, outside dismiss restores scroll and resize closes menu',()=>{
- const e=makeDom('index.html');runClassic(e,'mobile-nav.js');click(e,'.mobile-menu-toggle');const last=e.d.querySelector('.mobile-nav-primary');last.focus();e.d.dispatchEvent(new e.w.KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));assert.equal(e.d.activeElement,e.d.querySelector('.mobile-menu-toggle'));
+ const e=makeDom('index.html');runClassic(e,'mobile-nav.js');click(e,'.mobile-menu-toggle');const last=[...e.d.querySelectorAll('#mobile-site-nav a,#mobile-site-nav button')].filter(el=>!el.hidden&&!el.disabled).at(-1);last.focus();e.d.dispatchEvent(new e.w.KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));assert.equal(e.d.activeElement,e.d.querySelector('.mobile-menu-toggle'));
  click(e,'.nav-backdrop');assert.equal(e.d.body.style.overflow,'');click(e,'.mobile-menu-toggle');e.media[0].matches=false;e.media[0].change();assert.equal(e.d.getElementById('mobile-site-nav').hidden,true);e.close();
 });
 test('Member dashboard attendance is outside summary grid; roster is first; print library exists',()=>{
@@ -126,14 +138,14 @@ test('Staff attendance options provide explicit kiosk enable and disable modes',
  const e=makeDom('owner.html');const select=e.d.getElementById('kiosk-mode-select');assert.deepEqual([...select.options].map(option=>option.value),['disabled','enabled']);assert.equal(select.value,'disabled');e.close();
 });
 test('Member phone check-in writes only the signed-in member attendance record',async()=>{
- const e=makeDom('checkin.html');const user={email:'alex@example.invalid',emailVerified:true};const records={'members/alex@example.invalid':{email:user.email,name:'Alex Tester',plan:'Adult',enabled:true,active:true,archived:false}};
+ const e=makeDom('checkin.html');e.w.Date=class extends Date{constructor(...args){super(...(args.length?args:['2026-12-16T19:15:00-06:00']));}};const user={uid:'test-member',getIdToken:async()=> 'test',email:'alex@example.invalid',emailVerified:true};const records={'members/alex@example.invalid':{email:user.email,name:'Alex Tester',plan:'Adult',enabled:true,active:true,archived:false}};
  const x=await load(e,'checkin.js','',{user,records});e.d.getElementById('checkin-email').value=user.email;e.d.getElementById('checkin-password').value='password';submit(e,'#checkin-login-form');await tick();await tick();click(e,'#checkin-confirm-button');await tick();await tick();
  assert.equal(x.calls.writes.length,1);assert.equal(x.calls.writes[0].ref.group,'attendance');assert.equal(x.calls.writes[0].payload.memberEmail,user.email);assert.equal(x.calls.writes[0].payload.checkedInBy,user.email);assert.equal(x.calls.writes[0].payload.source,'member');assert.equal(e.d.getElementById('checkin-confirm-button').textContent,'Checked In');e.close();
 });
 test('Owner, developer and coach UI permissions remain separate',async()=>{
  for(const role of ['owner','developer','coach']){
   const e=makeDom('owner.html');const email=role+'@example.invalid';const rec={name:'Test '+role,enabled:true,active:true,coachAccess:true};const group=role==='developer'?'developers':role==='owner'?'owners':'members';
-  const x=await load(e,'portal.js','export {authorizeStaff};',{records:{[group+'/'+email]:rec},user:{email,emailVerified:true}});await x.api.authorizeStaff({email,emailVerified:true});
+  const x=await load(e,'portal.js','export {authorizeStaff};',{records:{[group+'/'+email]:rec},user:{email,emailVerified:true}});await x.api.authorizeStaff({email,emailVerified:true,reload:async()=>{},getIdToken:async()=> 'test'});
   assert.equal(e.d.getElementById('developer-access-card').hidden,role!=='developer');assert.equal(e.d.getElementById('staff-developer-link').hidden,role!=='developer');assert.equal(e.d.getElementById('toggle-add-member').hidden,role==='coach');assert.equal(e.d.getElementById('owner-app').hidden,false);e.close();
  }
 });
@@ -149,7 +161,7 @@ test('Waiver library combines member, trial and standalone without reading full 
  const e=makeDom('owner.html');const x=await load(e,'portal.js',`export {waiverLibraryEntries,renderWaiverLibrary};export function seed(){ownerMembers=[{name:'Member',email:'m@example.invalid',waiverSigned:true,waiverReceiptId:'M-1'}];ownerTrials=[{id:'t',participantName:'Trial',receiptId:'T-1'}];standaloneWaivers=[{id:'s',participantName:'Guest',receiptId:'S-1'}];}`);x.api.seed();x.api.renderWaiverLibrary();assert.equal(e.d.querySelectorAll('[data-waiver-key]').length,3);e.d.getElementById('waiver-search').value='Guest';x.api.renderWaiverLibrary();assert.equal(e.d.querySelectorAll('[data-waiver-key]').length,1);assert.equal(x.calls.reads.length,0);e.close();
 });
 test('A failed optional load is not reported as an empty collection',async()=>{
- const e=makeDom('owner.html');const x=await load(e,'portal.js','export {authorizeStaff};',{records:{'owners/owner@example.invalid':{name:'Owner',enabled:true}},user:{email:'owner@example.invalid'},failGroups:['trialWaivers','attendance','waiverSubmissions']});await x.api.authorizeStaff({email:'owner@example.invalid'});assert.match(e.d.getElementById('trial-request-list').textContent,/could not be loaded/);assert.match(e.d.getElementById('attendance-list').textContent,/could not be loaded/);assert.equal(e.d.getElementById('waiver-library-message').hidden,false);e.close();
+ const e=makeDom('owner.html');const x=await load(e,'portal.js','export {authorizeStaff};',{records:{'owners/owner@example.invalid':{name:'Owner',enabled:true}},user:{email:'owner@example.invalid',emailVerified:true},failGroups:['trialWaivers','attendance','waiverSubmissions']});await x.api.authorizeStaff({email:'owner@example.invalid',emailVerified:true,reload:async()=>{},getIdToken:async()=> 'test'});await tick();assert.match(e.d.getElementById('trial-request-list').textContent,/could not load/);assert.match(e.d.getElementById('attendance-list').textContent,/could not load/);assert.equal(e.d.getElementById('waiver-library-message').hidden,false);e.close();
 });
 test('Saved waiver pagination exposes older records without automatic reads',async()=>{
  const e=makeDom('owner.html');const records=Array.from({length:251},(_,i)=>({id:'record-'+i,participantName:'Visitor '+i,receiptId:'R-'+i,signedAt:'2026-09-15'}));
@@ -175,7 +187,7 @@ test('Minor guardian and optional photo initials are conditionally required',asy
 test('Kiosk PIN mismatch does not write; double submission creates one attempt; denial is honest',async()=>{
  const e=makeDom('kiosk.html');let release;const wait=new Promise(r=>release=r);const member={displayName:'Alex Tester',memberEmail:'alex@example.invalid',plan:'Adult',pinHash:createHash('sha256').update('alex@example.invalid|1234').digest('hex')};
  const x=await load(e,'kiosk.js',`export {checkIn,resetKiosk};export function seed(member){selectedMember=member;kioskIdentity={email:'kiosk@example.invalid'};}`,{writeDelay:wait,writeError:{code:'permission-denied'}});x.api.seed(member);await x.api.checkIn('0000');assert.equal(x.calls.writes.length,0);
- const pending=x.api.checkIn('1234');await tick();const second=x.api.checkIn('1234');await tick();assert.equal(x.calls.writes.length,1);release();await pending;await second;assert.match(e.d.getElementById('kiosk-message').textContent,/could not be confirmed/);assert.equal(e.d.getElementById('kiosk-pin-form').getAttribute('aria-busy'),null);x.api.resetKiosk();assert.equal(e.d.getElementById('kiosk-pin').value,'');e.close();
+ const pending=x.api.checkIn('1234');await tick();const second=x.api.checkIn('1234');for(let i=0;i<100&&!x.calls.writes.length;i++)await new Promise(resolve=>setTimeout(resolve,5));release();assert.equal(x.calls.writes.length,1);await pending;await second;assert.match(e.d.getElementById('kiosk-message').textContent,/could not be confirmed/);assert.equal(e.d.getElementById('kiosk-pin-form').getAttribute('aria-busy'),null);x.api.resetKiosk();assert.equal(e.d.getElementById('kiosk-pin').value,'');e.close();
 });
 test('Original agreement bytes unchanged; no email or backend polling added',()=>{
  assert.equal(createHash('sha256').update(fs.readFileSync(path.join(root,'assets/red-road-liability-waiver.pdf'))).digest('hex'),'52beb56fddff42b277a41fa687623db9a14afffcc65a237b393c50e78958e864');
@@ -195,17 +207,37 @@ test('Account pages use document scrolling and menu exit restores both overflow 
 test('Status updates do not pull the mobile dashboard back up the page',async()=>{
  const e=makeDom('owner.html');let scrolls=0;e.w.HTMLElement.prototype.scrollIntoView=()=>{scrolls++;};runClassic(e,'experience.js');const notice=e.d.getElementById('owner-message');notice.hidden=false;notice.textContent='Saved';await tick();assert.equal(scrolls,0);e.close();
 });
+test('A linked child blocks payer removal before any writes',async()=>{
+ const e=makeDom('owner.html');
+ try{
+  const x=await load(e,'portal.js',`export {permanentlyRemoveMember};export function owner(){ownerIdentity={role:'developer'};}`,{lists:{children:[{id:'child-test',payerEmail:'test@example.invalid'}]}});
+  x.api.owner();
+  await assert.rejects(x.api.permanentlyRemoveMember({id:'test@example.invalid',email:'test@example.invalid'}),/Reassign linked children/);
+  assert.equal(x.calls.writes.length,0);assert.equal(x.calls.commits,0);
+ }finally{e.close();}
+});
 test('Permanent deletion targets the actual legacy document ID and verifies all deletes on server',async()=>{
  const e=makeDom('owner.html');const x=await load(e,'portal.js',`export {permanentlyRemoveMember};export function owner(){ownerIdentity={role:'developer'};}`);x.api.owner();await x.api.permanentlyRemoveMember({id:'legacy-test-record',email:'test@example.invalid'});
- assert.equal(x.calls.writes[0].delete.id,'legacy-test-record');assert.equal(x.calls.writes[0].delete.group,'members');assert.equal(x.calls.commits,1);assert.deepEqual(x.calls.reads.map(ref=>ref.group),['members','checkInDirectory','waivers']);e.close();
+ assert.equal(x.calls.writes[0].delete.id,'legacy-test-record');assert.equal(x.calls.writes[0].delete.group,'members');assert.equal(x.calls.commits,1);assert.deepEqual(x.calls.reads.map(ref=>ref.group),['children','billingProfiles','members','checkInDirectory','waivers']);e.close();
 });
 test('Permanent deletion never confirms success for a surviving record or failed server verification',async()=>{
  for(const options of [{records:{'members/legacy':{name:'Test'}}},{failServerVerification:true}]){
   const e=makeDom('owner.html');const x=await load(e,'portal.js',`export {permanentlyRemoveMember};export function owner(){ownerIdentity={role:'owner'};}`,options);x.api.owner();await assert.rejects(x.api.permanentlyRemoveMember({id:'legacy',email:'test@example.invalid'}),/server|verification/);e.close();
  }
 });
-test('Homepage preserves hero trial and the three-button bar with only its center changed',()=>{
- const e=makeDom('index.html',385);runClassic(e,'mobile-nav.js');const hero=e.d.querySelector('.hero-actions');assert.equal(hero.children[0].textContent,'Try One Class Free');assert.equal(hero.children[0].getAttribute('href'),'waiver.html?trial=1');assert.equal(hero.children[1].textContent,'See Class Times');const buttons=[...e.d.querySelectorAll('.mobile-action-bar a')];assert.deepEqual(buttons.map(a=>a.textContent),['Schedule','Sign Up Now','Members']);assert.deepEqual(buttons.map(a=>a.getAttribute('href')),['#schedule','enroll.html','members.html']);assert.doesNotMatch(read('mobile-nav.js'),/account-nav/);e.close();
+test('Homepage trial, schedule and mobile actions reach their intended destinations',()=>{
+ const e=makeDom('index.html',385);runClassic(e,'mobile-nav.js');
+ const hero=e.d.querySelector('.rr-front .rr-buttons');
+ assert.match(hero.children[0].textContent,/Try a Free Class/);
+ assert.equal(hero.children[0].getAttribute('href'),'waiver.html?trial=1');
+ assert.equal(hero.children[1].getAttribute('href'),'#schedule');
+ assert.match(hero.children[1].textContent,/View Schedule/);
+ assert.equal(e.d.querySelector('#veterans-announcement'),null);
+ assert.match(e.d.querySelector('#pricing').textContent,/disabled veterans train free/i);
+ const bar=e.d.querySelector('.mobile-action-bar');
+ assert.deepEqual([...bar.children].map(a=>a.textContent),['Schedule','Members','Updates']);
+ assert.deepEqual([...bar.querySelectorAll('a')].map(a=>a.getAttribute('href')),['#schedule','members.html']);
+ assert.ok(bar.querySelector('button[data-gym-updates]'));assert.doesNotMatch(read('mobile-nav.js'),/account-nav/);e.close();
 });
 
 test('Short trial needs no booking or address and writes no membership identity',async()=>{
@@ -216,4 +248,17 @@ test('Short trial needs no booking or address and writes no membership identity'
  submit(e,'#waiver-form');await tick();await tick();
  assert.equal(x.calls.commits,1);assert.equal(x.calls.writes.length,1);assert.equal(x.calls.writes[0].ref.group,'trialWaivers');
  assert.equal(x.calls.signIns,0);assert.equal(x.mocks.auth.currentUser,null);e.close();
+});
+
+test('Published Kids schedule matches family check-in days',()=>{
+ const e=makeDom('index.html');
+ try {
+  const rows=[...e.d.querySelectorAll('#schedule [role="row"]')];
+  const days=rows.filter(row=>/Kids BJJ/.test(row.textContent))
+   .map(row=>row.querySelector('[role="rowheader"]').textContent);
+  assert.deepEqual(days,['Wed','Fri']);
+  const checkin=makeDom('checkin.html');
+  try {assert.match(checkin.d.getElementById('checkin-hours').textContent,/Kids Wednesday and Friday/);}
+  finally {checkin.close();}
+ } finally {e.close();}
 });

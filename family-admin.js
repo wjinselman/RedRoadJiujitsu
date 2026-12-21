@@ -1,5 +1,5 @@
 import {auth,db,collection,query,limit,startAfter,getDocsFromServer,doc,getDocFromServer} from './firebase-client.js?v=54-member-nav';
-import {approveChild} from './family-store.js?v=simple-parent-20261021';
+import {approveChild} from './family-store.js?v=schedule-20261220';
 import {attachWaiverPrint} from './waiver-pdf.js?v=54-member-nav';
 let epoch=0,renderedUid;
 const make=(tag,text='',className='')=>{const node=document.createElement(tag);node.textContent=text;node.className=className;return node;};
@@ -33,12 +33,13 @@ export async function showFamilyAdmin(identity,savedChildId=null){
  const reveal=()=>{if(current()&&!host.hidden)panel.open=true;};if(nav)nav.onclick=reveal;
  host._familyHashListener=()=>{if(location.hash==='#staff-family')reveal();};window.addEventListener('hashchange',host._familyHashListener);
  const toolbar=make('div','','family-toolbar'),status=make('p','Loading families…','family-help'),refresh=make('button','Refresh','btn btn-dark');status.setAttribute('role','status');refresh.type='button';refresh.onclick=()=>showFamilyAdmin(identity);toolbar.append(status,refresh);content.append(toolbar);
- const list=make('div','','family-groups');content.append(list,make('p','Children check in through their linked parent’s active membership.','family-help family-footnote'));
+ const list=make('div','','family-groups');content.append(list,make('p','Choose an active Family Plan payer for each child. The signing guardian keeps access.','family-help family-footnote'));
  try{
-  const [children,members]=await Promise.all([loadDirectory('children',current),loadDirectory('members',current)]);if(!current())return;
+  const [children,members,billing]=await Promise.all([loadDirectory('children',current),loadDirectory('members',current),loadDirectory('billingProfiles',current)]);if(!current())return;
   const parents=new Map(members.docs.map(d=>[normalize(d.id),{email:normalize(d.id),name:d.data().name||d.id}]));
   for(const d of children.docs){const email=normalize(d.data().guardianEmail);if(email&&!parents.has(email))parents.set(email,{email,name:email});}
-  const options=[...parents.values()].sort((a,b)=>a.name.localeCompare(b.name)||a.email.localeCompare(b.email));
+  const payers=new Set(billing.docs.filter(d=>d.data().category==='family-payer').map(d=>d.id));
+  const options=members.docs.filter(d=>payers.has(d.id)&&d.data().active===true&&d.data().enabled===true&&d.data().archived===false).map(d=>parents.get(normalize(d.id))).sort((a,b)=>a.name.localeCompare(b.name)||a.email.localeCompare(b.email));
   const groups=groupFamilies(children.docs.map(s=>({...s.data(),id:s.id})),parents);
   count.textContent=`${groups.length} ${groups.length===1?'family':'families'} · ${children.docs.length} ${children.docs.length===1?'child':'children'}`;
   status.textContent=children.docs.length?'Linked children, grouped by parent.':'No child profiles yet.';
@@ -52,7 +53,7 @@ export async function showFamilyAdmin(identity,savedChildId=null){
     row.append(name,make('span',child.status==='active'?'Linked':child.status==='pending'?'Needs review':child.status||'Needs review',`family-link-status ${child.status==='active'?'is-linked':''}`));card.append(row);
     const actions=make('div','','family-child-actions'),editor=make('details','','family-child-editor');editor.dataset.childId=child.id;editor.open=openEditors.has(child.id)||drafts.has(child.id);editor.append(make('summary',child.status==='pending'?'Review child':'Edit child'));
     const form=make('form'),fields=make('div','','child-fields');form.dataset.childId=child.id;
-    const label=make('label','Linked parent'),payer=make('select');payer.name='parentEmail';payer.required=true;payer.append(new Option('Select parent',''));options.forEach(p=>payer.append(new Option(p.name===p.email?p.email:p.name+' — '+p.email,p.email)));payer.value=normalize(child.guardianEmail);label.append(payer);fields.append(label);
+    const label=make('label','Family Plan payer'),payer=make('select');payer.name='parentEmail';payer.required=true;payer.append(new Option('Select a payer',''));options.forEach(p=>payer.append(new Option(p.name===p.email?p.email:p.name+' — '+p.email,p.email)));payer.value=normalize(child.payerEmail||child.guardianEmail);if(!payer.value)payer.value='';if(!options.length)form.append(make('p','In the roster, save an active member as Family Plan - Payer. Then refresh Families.','family-help'));label.append(payer);fields.append(label);
     function field(text,name,type,value){const label=make('label',text),input=make('input');input.name=name;input.type=type;input.value=value??'';label.append(input);fields.append(label);return input;}
     const login=field('Child login email (optional)','loginEmail','email',child.loginEmail||child.requestedLoginEmail||'');login.maxLength=254;login.readOnly=!!child.loginEmail;
     const rank=field('Rank','rank','text',child.rank);rank.required=true;rank.maxLength=80;

@@ -1,4 +1,6 @@
-export const CLASS_HOURS = 'Judo: Monday & Thursday check-in 5:45–7:00 PM; Monday–Friday: Kids check-in 5:45–7:00 PM; Adults 6:45–8:00 PM (Central Time).';
+const KIDS_DAYS = ['Wed', 'Fri'];
+const KIDS_HOURS = 'Kids check-in opens Wednesday and Friday, 5:45–7:00 PM Central.';
+export const CLASS_HOURS = 'Central time: Kids Wednesday and Friday, 5:45–7:00 PM. Judo Monday and Thursday, 5:45–7:00 PM. Adults Monday through Friday, 6:45–8:00 PM.';
 export function classGroup(record) {
   const plan = String(record?.plan || '').toLowerCase();
   if (record?.developerTest || plan.includes('family')) return ['kids','adult'].includes(record?.selectedProgram) ? record.selectedProgram : null;
@@ -18,6 +20,7 @@ export function currentClass(record, now = new Date()) {
     if(!['Mon','Thu'].includes(t.weekday) || t.minutes<1065 || t.minutes>=1140) return null;
     return {className:'Judo',classDate:t.classDate,classKey:'judo'};
   }
+  if (group === 'kids' && !KIDS_DAYS.includes(t.weekday)) return null;
   const start=group==='kids'?1065:1125, end=group==='kids'?1140:1200;
   if(t.minutes<start || t.minutes>=end) return null;
   const className=(group==='kids'?'Kids':'Adult')+(['Tue','Fri'].includes(t.weekday)?' No-Gi':' Jiu Jitsu');
@@ -30,7 +33,8 @@ export function checkInNotice(record, now=new Date()) {
   if(group==='judo') return currentClass(record,now) ? 'Check-in is open for Judo.' : 'Judo check-in opens Monday and Thursday, 5:45–7:00 PM Central. Class runs 6:00–7:00 PM.';
   const slot=currentClass(record,now);
   if(slot) return 'Check-in is open for '+slot.className+'.';
-  const t=gymTime(now), title=group==='kids'?'Kids':'Adult', start=group==='kids'?1065:1125;
-  if(!['Sat','Sun'].includes(t.weekday) && t.minutes<start) return title+' class check-in opens at '+(group==='kids'?'5:45':'6:45')+' PM Central.';
-  return title+' class check-in is closed. '+CLASS_HOURS;
+  if (group === 'kids') return KIDS_HOURS;
+  const t=gymTime(now);
+  if(!['Sat','Sun'].includes(t.weekday) && t.minutes<1125) return 'Adult class check-in opens at 6:45 PM Central.';
+  return 'Adult class check-in is closed. '+CLASS_HOURS;
 }

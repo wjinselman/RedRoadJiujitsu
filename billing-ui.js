@@ -1,7 +1,7 @@
 import {previousMonth,summarizeExpected,renderReport} from './billing-report.js?v=judo80-20261021';
-import {BILLING_CATEGORIES,money,gymDate,defaultCategory,exempt,summarizePayments,status,familyPayerChoices,familyPayerProfile} from './billing-model.js?v=family-billing-20261021';
+import {BILLING_CATEGORIES,money,gymDate,defaultCategory,exempt,summarizePayments,status,familyPayerChoices,familyPayerProfile} from './billing-model.js?v=family-billing-20261221';
 
-import {profiles,billingMembers,billingReady,memberBilling,paymentsForMonth,loadBillingProfiles} from './billing-store.js?v=family-billing-20261021';
+import {profiles,billingMembers,billingReady,memberBilling,paymentsForMonth,loadBillingProfiles} from './billing-store.js?v=family-billing-20261221';
 
 import {db,collection,query,limit,startAfter,getDocsFromServer} from './firebase-client.js?v=54-member-nav';
 
@@ -51,7 +51,7 @@ export function fillBillingForm(form,member,roster){
 
       form.elements.paid.checked=state.current;
 
-      hint.textContent=!choices.length?'No family plan payer is saved yet. This is the billing selector. To link a child to an existing parent without changing billing, use Families → Parent / existing member.':'Covered by the selected family payer. $0 is added for this member. '+(state.paidThrough?'Paid through '+state.paidThrough+'; next due '+state.nextDue+'.':'Payment dates come from the payer.');
+      hint.textContent=!choices.length?'First save an active member as Family Plan - Payer in the roster.':'Covered by the selected family payer. $0 is added for this member. '+(state.paidThrough?'Paid through '+state.paidThrough+'; next due '+state.nextDue+'.':'Payment dates come from the payer.');
 
     }else{
 

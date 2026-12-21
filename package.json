@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Static Red Road site; npm dependencies are for isolated development checks only.",
   "scripts": {
-    "test": "node --experimental-vm-modules --test tests/ui.test.cjs tests/paid-date.test.cjs tests/diagnostics.test.cjs tests/model-stress.test.cjs",
+    "test": "node --experimental-vm-modules --test \"tests/*.test.cjs\"",
     "test:pdf": "node tests/pdf-check.cjs",
     "test:security": "node --experimental-vm-modules --test tests/security.test.cjs tests/clock-rules.test.cjs",
     "test:browser": "node tests/browser-audit.cjs"

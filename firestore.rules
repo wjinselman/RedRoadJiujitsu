@@ -346,7 +346,7 @@ service cloud.firestore {
 
     function validBilling(d) {
       return d.keys().hasOnly(['category','payerEmail','paid','paidOn','paidThrough','nextDue','manualStatusOnly','sequence','revision','updatedAt','updatedBy'])
-        && d.category in ['adult','kids','service','family-payer','family-covered']
+        && d.category in ['adult','kids','service','judo','family-payer','family-covered']
         && d.payerEmail is string && d.payerEmail.size() <= 254
         && d.paid is bool && d.manualStatusOnly is bool
         && d.paidOn is string && d.paidOn.size() <= 10
@@ -360,7 +360,7 @@ service cloud.firestore {
       return d.keys().hasOnly(['payerEmail','payerName','category','amountCents','paidOn','periodStart','paidThrough','nextDue','sequence','createdAt','recordedBy'])
         && d.payerEmail is string && d.payerEmail.size() <= 254
         && d.payerName is string && d.payerName.size() <= 120
-        && d.category in ['adult','kids','service','family-payer']
+        && d.category in ['adult','kids','service','judo','family-payer']
         && d.amountCents is int && d.amountCents > 0 && d.amountCents <= 1000000
         && d.paidOn is string && d.paidOn.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
         && d.periodStart is string && d.periodStart.size() == 10
@@ -387,10 +387,10 @@ service cloud.firestore {
       let kids = d.className == (noGi ? 'Kids No-Gi' : 'Kids Jiu Jitsu');
       let adult = d.className == (noGi ? 'Adult No-Gi' : 'Adult Jiu Jitsu');
       return local.dayOfWeek() <= 5 && d.classDate == date
-        && ((kids && minutes >= 1065 && minutes < 1140) || (adult && minutes >= 1125 && minutes < 1200));
+        && ((((kids && local.dayOfWeek() in [3,5]) || (d.className == 'Judo' && local.dayOfWeek() in [1,4])) && minutes >= 1065 && minutes < 1140) || (adult && minutes >= 1125 && minutes < 1200));
     }
     function attendanceKey(d, id) {
-      let keys = {'Kids Jiu Jitsu':'kids-jiu-jitsu','Kids No-Gi':'kids-no-gi','Adult Jiu Jitsu':'adult-jiu-jitsu','Adult No-Gi':'adult-no-gi'};
+      let keys = {'Judo':'judo','Kids Jiu Jitsu':'kids-jiu-jitsu','Kids No-Gi':'kids-no-gi','Adult Jiu Jitsu':'adult-jiu-jitsu','Adult No-Gi':'adult-no-gi'};
       return d.className in keys && d.classDate.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
         && id == d.classDate + '_' + d.memberEmail + '_' + keys[d.className];
     }

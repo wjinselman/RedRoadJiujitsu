@@ -187,7 +187,7 @@ test('Minor guardian and optional photo initials are conditionally required',asy
 test('Kiosk PIN mismatch does not write; double submission creates one attempt; denial is honest',async()=>{
  const e=makeDom('kiosk.html');let release;const wait=new Promise(r=>release=r);const member={displayName:'Alex Tester',memberEmail:'alex@example.invalid',plan:'Adult',pinHash:createHash('sha256').update('alex@example.invalid|1234').digest('hex')};
  const x=await load(e,'kiosk.js',`export {checkIn,resetKiosk};export function seed(member){selectedMember=member;kioskIdentity={email:'kiosk@example.invalid'};}`,{writeDelay:wait,writeError:{code:'permission-denied'}});x.api.seed(member);await x.api.checkIn('0000');assert.equal(x.calls.writes.length,0);
- const pending=x.api.checkIn('1234');await tick();const second=x.api.checkIn('1234');await tick();assert.equal(x.calls.writes.length,1);release();await pending;await second;assert.match(e.d.getElementById('kiosk-message').textContent,/could not be confirmed/);assert.equal(e.d.getElementById('kiosk-pin-form').getAttribute('aria-busy'),null);x.api.resetKiosk();assert.equal(e.d.getElementById('kiosk-pin').value,'');e.close();
+ const pending=x.api.checkIn('1234');await tick();const second=x.api.checkIn('1234');for(let i=0;i<100&&!x.calls.writes.length;i++)await new Promise(resolve=>setTimeout(resolve,5));release();assert.equal(x.calls.writes.length,1);await pending;await second;assert.match(e.d.getElementById('kiosk-message').textContent,/could not be confirmed/);assert.equal(e.d.getElementById('kiosk-pin-form').getAttribute('aria-busy'),null);x.api.resetKiosk();assert.equal(e.d.getElementById('kiosk-pin').value,'');e.close();
 });
 test('Original agreement bytes unchanged; no email or backend polling added',()=>{
  assert.equal(createHash('sha256').update(fs.readFileSync(path.join(root,'assets/red-road-liability-waiver.pdf'))).digest('hex'),'52beb56fddff42b277a41fa687623db9a14afffcc65a237b393c50e78958e864');
@@ -207,9 +207,18 @@ test('Account pages use document scrolling and menu exit restores both overflow 
 test('Status updates do not pull the mobile dashboard back up the page',async()=>{
  const e=makeDom('owner.html');let scrolls=0;e.w.HTMLElement.prototype.scrollIntoView=()=>{scrolls++;};runClassic(e,'experience.js');const notice=e.d.getElementById('owner-message');notice.hidden=false;notice.textContent='Saved';await tick();assert.equal(scrolls,0);e.close();
 });
+test('A linked child blocks payer removal before any writes',async()=>{
+ const e=makeDom('owner.html');
+ try{
+  const x=await load(e,'portal.js',`export {permanentlyRemoveMember};export function owner(){ownerIdentity={role:'developer'};}`,{lists:{children:[{id:'child-test',payerEmail:'test@example.invalid'}]}});
+  x.api.owner();
+  await assert.rejects(x.api.permanentlyRemoveMember({id:'test@example.invalid',email:'test@example.invalid'}),/Reassign linked children/);
+  assert.equal(x.calls.writes.length,0);assert.equal(x.calls.commits,0);
+ }finally{e.close();}
+});
 test('Permanent deletion targets the actual legacy document ID and verifies all deletes on server',async()=>{
  const e=makeDom('owner.html');const x=await load(e,'portal.js',`export {permanentlyRemoveMember};export function owner(){ownerIdentity={role:'developer'};}`);x.api.owner();await x.api.permanentlyRemoveMember({id:'legacy-test-record',email:'test@example.invalid'});
- assert.equal(x.calls.writes[0].delete.id,'legacy-test-record');assert.equal(x.calls.writes[0].delete.group,'members');assert.equal(x.calls.commits,1);assert.deepEqual(x.calls.reads.map(ref=>ref.group),['billingProfiles','members','checkInDirectory','waivers']);e.close();
+ assert.equal(x.calls.writes[0].delete.id,'legacy-test-record');assert.equal(x.calls.writes[0].delete.group,'members');assert.equal(x.calls.commits,1);assert.deepEqual(x.calls.reads.map(ref=>ref.group),['children','billingProfiles','members','checkInDirectory','waivers']);e.close();
 });
 test('Permanent deletion never confirms success for a surviving record or failed server verification',async()=>{
  for(const options of [{records:{'members/legacy':{name:'Test'}}},{failServerVerification:true}]){

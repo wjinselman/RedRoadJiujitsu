@@ -23,7 +23,7 @@ export function defaultCategory(member) {
   if(plan.includes('judo'))return 'judo';
   if(plan.includes('kid'))return 'kids';
   if(/military|responder|leo|service/.test(plan))return 'service';
-  if(plan.includes('family'))return 'family-payer';
+  if(plan.includes('family')||plan==='parent / payer')return 'family-payer';
   return 'adult';
 }
 export const exempt = member => member?.coachAccess===true || member?.paymentExempt===true;

@@ -1,6 +1,6 @@
 import {db,auth,doc,getDocFromServer,getDocsFromServer,collection,query,where,limit,startAfter,serverTimestamp,onAuthStateChanged} from './firebase-client.js?v=54-member-nav';
 import {runTransaction} from 'https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js';
-import {status,planSave,gymDate,familyPayerProfile} from './billing-model.js?v=family-billing-20261021';
+import {status,planSave,gymDate,familyPayerProfile} from './billing-model.js?v=family-billing-20261221';
 export const profiles=new Map();
 export const billingMembers=new Map();
 export let billingReady=false;
@@ -45,6 +45,8 @@ export function memberBilling(member){
   return status(member,p,profiles.get(p?.payerEmail));
 }
 export async function ensureNoCoveredMembers(email){
+  const children=await getDocsFromServer(query(collection(db,'children'),where('payerEmail','==',email),limit(1)));
+  if(children.docs.length)throw Error('Reassign linked children in Families before changing or removing their payer.');
   let cursor;
   for (;;) {
     const linked=await getDocsFromServer(query(collection(db,'billingProfiles'),where('category','==','family-covered'),where('payerEmail','==',email),...(cursor?[startAfter(cursor)]:[]),limit(250)));

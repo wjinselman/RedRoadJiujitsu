@@ -1,6 +1,6 @@
 import {auth,db,doc,getDocFromServer,getDocsFromServer,collection,query,where,limit,startAfter,serverTimestamp} from './firebase-client.js?v=54-member-nav';
 import {runTransaction} from 'https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js';
-import {currentClass} from './class-schedule.js?v=judo80-20261021';
+import {currentClass,checkInNotice} from './class-schedule.js?v=schedule-20261220';
 export const normalize=value=>String(value||'').trim().toLowerCase();
 export function requireParent(){const user=auth?.currentUser;if(!user?.emailVerified||user.isAnonymous)throw Error('Sign in with a verified email first.');return user;}
 export async function childLogin(email){const snap=await getDocFromServer(doc(db,'childLogins',normalize(email)));return snap.exists()?snap.data():null;}
@@ -22,7 +22,7 @@ export async function saveChildAndWaiver(draft,waiver){
  tx.set(ref,{name:draft.name,dob:draft.dob,guardianUid:user.uid,guardianEmail:normalize(user.email),requestedLoginEmail:normalize(draft.loginEmail),loginEmail:'',status:'pending',payerEmail:'',plan:'Kids',rank:'Rank pending',stripes:0,waiverReceiptId:waiver.receiptId,createdAt:serverTimestamp(),updatedAt:serverTimestamp(),reviewedBy:''});
  tx.set(doc(db,'childWaivers',id),{...waiver,signerUid:user.uid,createdAt:serverTimestamp()});});return id;
 }
-export async function checkInChild(child){const user=requireParent(),slot=currentClass({plan:'Kids'});if(!slot)throw Error('Kids check-in opens at 5:45 PM and closes at 7:00 PM, Monday–Friday, Central time.');
+export async function checkInChild(child){const user=requireParent(),slot=currentClass({plan:'Kids'});if(!slot)throw Error(checkInNotice({plan:'Kids'}));
  const attendanceId=slot.classDate+'_'+child.id+'_'+slot.classKey;
  return runTransaction(db,async tx=>{const ref=doc(db,'attendance',attendanceId),existing=await tx.get(ref);if(existing.exists())return false;tx.set(ref,{memberEmail:child.id,memberName:child.name,childId:child.id,className:slot.className,classDate:slot.classDate,checkedInAt:serverTimestamp(),checkedInBy:normalize(user.email),source:'guardian'});return true;});
 }

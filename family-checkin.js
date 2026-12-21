@@ -1,4 +1,4 @@
-import {currentClass,checkInNotice} from './class-schedule.js?v=judo80-20261021';
+import {currentClass,checkInNotice} from './class-schedule.js?v=schedule-20261220';
 
 // Each child keeps their own attendance entry. A partial failure never marks
 // their siblings as failed or records the parent in a Kids class.

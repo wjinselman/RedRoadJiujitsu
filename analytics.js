@@ -64,6 +64,14 @@
     if (!link) return;
     const url = new URL(link.href, location.href);
     if (url.origin !== location.origin) return;
+    if (link.closest('.rr-week')) {
+      const program = {'/adult-jiu-jitsu.html':'adult','/kids-jiu-jitsu.html':'kids','/judo.html':'judo'}[url.pathname];
+      if (program) {
+        const eventName = 'schedule_' + program + '_click';
+        try { window.gtag('event',eventName); window.clarity('event',eventName); } catch {}
+      }
+      return;
+    }
     const name = url.pathname === '/waiver.html' && url.searchParams.get('trial') === '1' ? 'trial_click' : url.pathname === '/enroll.html' ? 'enroll_click' : null;
     if (name) { try { window.gtag('event',name); window.clarity('event',name); } catch {} }
   });

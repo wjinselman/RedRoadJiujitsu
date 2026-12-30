@@ -27,7 +27,34 @@
 <link rel="stylesheet" href="prod14.css?v=54-member-nav">
 <link rel="stylesheet" href="premium.css?v=54-member-nav">
 <script src="mobile-nav.js?v=20261215" defer=""></script><meta name="theme-color" content="#07080a"><link rel="stylesheet" href="experience.css?v=56"><script src="experience.js?v=54-member-nav" defer=""></script><script src="analytics.js?v=20261226" defer></script><link rel="stylesheet" href="privacy.css?v=20261215"><link rel="preload" as="image" href="assets/action.jpg">
-<link rel="stylesheet" href="family.css?v=59"><script type="module" src="contact-jeff.js?v=60"></script><link rel="stylesheet" href="public-polish.css?v=60-white-text"><link rel="stylesheet" href="judo-membership.css?v=judo80-20261021">
+<link rel="stylesheet" href="family.css?v=59"><script type="module" src="contact-jeff.js?v=60"></script>
+<style id="home-program-styles">
+/* Homepage-only polish; portal, billing, check-in and waiver layout are untouched. */
+@media (min-width:1101px) and (max-width:1500px){.home-page .scroll-rail{display:none!important}}
+.home-page .hero-copy .hero-actions{gap:10px;flex-wrap:wrap}
+.home-page .hero-copy .member-trial-note a{color:#fff;text-decoration:underline}
+.jeff-contact-actions{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}
+.jeff-copy-status{min-height:1.5em}
+
+/* Keep the contact button label white, including iOS native button states. */
+.home-page [data-text-jeff],
+.home-page [data-text-jeff]:hover,
+.home-page [data-text-jeff]:focus,
+.home-page [data-text-jeff]:active,
+.jeff-contact-actions a.btn,
+.jeff-contact-actions a.btn:visited {
+  color: #fff !important;
+  -webkit-text-fill-color: #fff;
+}
+
+.home-page .program-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.home-page .program-card:last-child{grid-column:auto}
+.home-page .program-judo{--program-image:url('assets/red-road-master-crest-r67.webp');--program-position:center 30%}
+.home-page #pricing .price-grid{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+.home-page #pricing .price a{display:block;color:#fff;margin-top:16px;text-decoration:underline;text-underline-offset:4px}
+.home-page #pricing .price span{display:block}
+@media(max-width:700px){.home-page .program-grid{grid-template-columns:1fr}}
+</style>
 <script type="application/ld+json">{
   "@context": "https://schema.org",
   "@type": "SportsActivityLocation",
@@ -88,9 +115,38 @@
  #testimonials blockquote { font-size:15px; }
 }
 </style>
-<link rel="stylesheet" href="homepage-blend.css?v=20261031">
-<link rel="stylesheet" href="homepage-dual-crest.css?v=20261102-soft">
-<link rel="stylesheet" href="homepage-contained.css?v=20261031">
+<style id="home-layout-styles">
+/* Blend the homepage hero into its class summary and first content section. */
+.home-page .hero{border-bottom:0}
+.home-page .quickbar{
+  margin-top:0!important;
+  background:linear-gradient(180deg,#07080a 0%,rgba(7,8,10,.82) 100%);
+}
+.home-page .programs-section::before{
+  background:linear-gradient(180deg,rgba(7,8,10,.82),rgba(7,9,12,.70))!important;
+  border-top:0!important;
+  box-shadow:none!important;
+}
+
+/* A second decorative crest; the existing right crest is untouched. */
+.home-page .site-emblem-bg-left{display:none}
+@media(min-width:1181px){
+ /* Let the black background soften both side crests without dimming the hero logo. */
+ .home-page .site-emblem-bg{opacity:.04!important}
+ .home-page .site-emblem-bg-left{
+  display:block;
+  right:auto!important;
+  left:-12vw!important;
+  transform:translateY(-50%) rotate(3deg)!important;
+ }
+}
+
+/* Contain wide-desktop panels; retain existing mobile layout. */
+@media(min-width:1400px){
+ .home-page main,.home-page>.footer{width:min(calc(var(--max) + 64px),calc(100% - 112px));margin-inline:auto}
+ .home-page main{box-shadow:0 0 60px rgba(0,0,0,.18)}
+}
+</style>
 <style>
 @media(min-width:701px) and (min-resolution:1.5dppx), (min-width:1500px){
 .home-page #programs .program-judo::before{background-image:url('judo-1440.webp')!important}}
@@ -525,6 +581,8 @@
 <div class="rr-privacy-links"><a href="privacy.html">Privacy Policy</a><button type="button" data-cookie-settings hidden>Cookie settings</button></div></footer>
 <script>
 (()=>{
+  // The section rail is hidden through 1500px. The top progress bar stays active.
+  const railHidden=matchMedia('(max-width:1500px)');
   const railLinks=[...document.querySelectorAll('.scroll-rail-link')];
   const sections=railLinks.map(a=>document.querySelector(a.getAttribute('href'))).filter(Boolean);
   const fill=document.querySelector('.scroll-rail-fill');
@@ -533,8 +591,9 @@
     const doc=document.documentElement;
     const max=Math.max(1,doc.scrollHeight-innerHeight);
     const p=Math.min(1,Math.max(0,scrollY/max));
-    if(fill) fill.style.transform=`scaleY(${p})`;
     if(progress) progress.style.transform=`scaleX(${p})`;
+    if(railHidden.matches) return;
+    if(fill) fill.style.transform=`scaleY(${p})`;
     const y=scrollY+innerHeight*.34;
     let active=0;
     sections.forEach((s,i)=>{if(s.offsetTop<=y) active=i});

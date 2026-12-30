@@ -1,4 +1,4 @@
-import {currentClass,checkInNotice} from './class-schedule.js?v=rr-20261230';
+import {currentClass,checkInNotice} from './class-schedule.js?v=schedule-20261220';
 
 // Each child keeps their own attendance entry. A partial failure never marks
 // their siblings as failed or records the parent in a Kids class.
@@ -18,14 +18,14 @@ export function mountFamilyCheckIn(host,{user,children,isCurrent,saveChild,now=(
   if(key!==lastKey){rows.forEach(row=>{row.input.checked=false;row.status.textContent='';});summary.textContent='';lastKey=key;}
   notice.textContent=checkInNotice({plan:'Kids'},now());
   for(const row of rows){
-   const eligible=row.child.status==='active'&&!!row.child.payerEmail&&row.child.familyActive!==false&&String(row.child.guardianEmail||'').toLowerCase()===String(user.email||'').toLowerCase();
+   const eligible=row.child.status==='active'&&row.child.familyActive!==false&&String(row.child.guardianEmail||'').toLowerCase()===String(user.email||'').toLowerCase();
    row.input.disabled=!valid||busy||!slot||!eligible||row.confirmed===key;
-   if(!eligible){row.input.checked=false;row.status.textContent=row.child.status==='pending'?'Waiting for staff approval':row.child.status==='active'&&!row.child.payerEmail?'Staff must link a payer before check-in':row.child.familyActive===false?'Family membership is inactive — contact staff':'Check-in unavailable — contact staff';}
+   if(!eligible){row.input.checked=false;row.status.textContent=row.child.status==='pending'?'Waiting for staff approval':row.child.familyActive===false?'Family membership is inactive — contact staff':'Check-in unavailable — contact staff';}
    else if(key&&row.confirmed===key){row.input.checked=false;row.status.textContent='Checked in';}
   }
   selectAll.disabled=!rows.some(row=>!row.input.disabled);
   submit.disabled=busy||!valid||!slot||!rows.some(row=>row.input.checked&&!row.input.disabled);
-  submit.textContent=busy?'Checking In…':!slot?'Class Check-In Closed':'Check In Selected Children · '+slot.className;
+  submit.textContent=busy?'Checking In…':!slot?'Kids Check-In Closed':'Check In Selected Children';
  }
  rows.forEach(row=>row.input.addEventListener('change',refresh));
  selectAll.onclick=()=>{refresh();rows.forEach(row=>{if(!row.input.disabled)row.input.checked=true;});refresh();};
@@ -35,7 +35,7 @@ export function mountFamilyCheckIn(host,{user,children,isCurrent,saveChild,now=(
   const key=lastKey;busy=true;refresh();const results=[];
   try{for(const row of selected){
    if(!isCurrent())return;
-   if(slotKey(currentClass({plan:'Kids'},now()))!==key){results.push('Class check-in has closed. Remaining children were not checked in.');break;}
+   if(slotKey(currentClass({plan:'Kids'},now()))!==key){results.push('Kids check-in has closed. Remaining children were not checked in.');break;}
    try{const created=await saveChild(row.child);if(!isCurrent())return;row.confirmed=key;row.input.checked=false;row.status.textContent=created?'Checked in':'Already checked in';results.push(row.child.name+': '+(created?'checked in.':'already checked in.'));}
    catch(_){if(!isCurrent())return;row.status.textContent='Not confirmed — try again';results.push(row.child.name+': check-in could not be confirmed. Retry or ask staff to check family approval and coverage.');}
   }}finally{busy=false;if(isCurrent()){refresh();summary.textContent=results.join(' ');}}

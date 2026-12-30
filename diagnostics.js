@@ -4,16 +4,13 @@
   if (window.RRDiagnostics) return;
   const VERSION = '68-diagnostics';
   const knownCodes = new Set(['permission-denied','unavailable','deadline-exceeded','network-request-failed','failed-precondition','resource-exhausted','aborted','not-found','invalid-argument','unauthenticated','invalid-credential','too-many-requests','requires-recent-login','email-already-in-use','weak-password','conflict','validation','session-changed']);
-  const cloudCodes=new Set(knownCodes);
   for(const code of ["email-not-verified","quota-exceeded","invalid-email","user-disabled","user-token-expired","invalid-user-token","operation-not-allowed","unauthorized-domain","invalid-continue-uri","missing-continue-uri","unauthorized-continue-uri","expired-action-code","invalid-action-code","wrong-password","user-not-found","popup-blocked","timeout"])knownCodes.add(code);
   const kinds = new Set(['Error','TypeError','ReferenceError','SyntaxError','RangeError','URIError']);
   const operations = new Set(['runtime','promise','resource','portal','kiosk','enrollment','waiver','billing-load','directory-load','trial-load','attendance-load','waiver-load','auth-persistence']);
-  const cloudOperations=new Set(operations);
   for(const op of ["sign-in","password-reset","email-verification-required","email-verification-send","email-verification-check","developer-load","member-save","payment-save"])operations.add(op);
   const pages = new Set(['owner.html','members.html','kiosk.html','enroll.html','waiver.html','index.html','visit.html','checkin.html','activate.html','developer.html']);
   pages.add('family.html');
   const files = new Set(["developer.js", "dev-metrics.js", "weekly-updates.js", "account-nav.js", "admin-alerts.js", "analytics.js", "attendance-month.js", "billing-model.js", "billing-report.js", "billing-store.js", "billing-ui.js", "checkin.js", "class-schedule.js", "dashboard-sections.js", "diagnostics.js", "email-setup.js", "enroll-prod14.js", "enroll.js", "experience.js", "firebase-auth-client.js", "firebase-client.js", "firebase-config.js", "firebase-kiosk-client.js", "kiosk.js", "launch-config.js", "member-button.js", "mobile-nav.js", "paid-date.js", "portal.js", "quick-paid.js", "rank-model.js", "top-attendance.js", "ui-utils.js", "waiver-pdf.js", "waiver-prod14.js", "waiver.js"]);
-  const cloudFiles=new Set(files);
   for(const file of ["email-verification.js","diagnostics-transport.js","family.js","family-store.js","family-admin.js"])files.add(file);
   for(const file of ["analytics.js", "assets/apple-touch-icon.png", "assets/built-on-the-mats-training-r67.webp", "assets/bullyproof-kids-new-gym-r67.webp", "assets/bullyproof-program.jpg", "assets/bullyproof-training-background-r67.webp", "assets/carlson-quote.png", "assets/crest-header-r67.webp", "assets/favicon-64.png", "assets/hero-mobile-r67.webp", "assets/jeff-clint-belt-promotion.jpg", "assets/meet-the-coaches-2026-r67.webp", "assets/opening-day.jpg", "assets/red-road-check-in-qr.png", "assets/red-road-master-crest-r67.webp", "assets/red-road-master-crest.webp", "attendance-month.css", "billing.css", "checkin.js", "contact-jeff.js", "dashboard-sections.css", "dashboard-sections.js", "developer.css", "developer.js", "diagnostics.css", "diagnostics.js", "email-setup.js", "enroll-prod14.js", "experience.css", "experience.js", "family.css", "family.js", "kiosk.js", "mobile-nav.js", "owner-glance.css", "owner-glance.js", "paid-date.css", "portal.js", "premium.css", "privacy.css", "prod14.css", "public-polish.css", "redroad-v25.css", "waiver-prod14.js"])files.add(file);
   for(const file of ["enrollment-flow.js","contact-jeff.js","family-admin.js","family-store.js","firebase-sdk","google-fonts","analytics-service","external-resource","unlisted-site-resource"])files.add(file);
@@ -21,7 +18,7 @@
   for(const op of ["sign-out","navigation-load","updates-load","checkin-access","waiver-print","waiver-save"])operations.add(op);
   const reportedObjects = new WeakSet();
   let local = [], uid = null, sdk = null, admin = false, generation = 0, busy = false;
-  let attempts = 0, lastAttempt = new Map(), cloudRows = [];
+  let attempts = 0, lastAttempt = new Map(), cloudRows = [], reportingTransport = null;
   const pendingUploads = new Set();
   const pageName = location.pathname.split('/').pop() || 'index.html';
   const page = pages.has(pageName) ? pageName : 'public';
@@ -74,27 +71,27 @@
     } catch (_) { /* Diagnostics must never break the site. */ }
   }
   async function upload(entry) {
-    if(!uid || !sdk || !navigator.onLine || attempts>=10 || pendingUploads.has(entry.slot))return;
+    if(!navigator.onLine || attempts>=10 || pendingUploads.has(entry.slot))return;
     const now=Date.now();if(now-(lastAttempt.get(entry.slot)||0)<61000)return;
     pendingUploads.add(entry.slot);lastAttempt.set(entry.slot,now);attempts++;
     const epoch=generation;
     try {
+      let client=sdk,reporter=uid;
+      if(!client||!reporter){
+        reportingTransport ||= import('./diagnostics-transport.js?v=67').then(m=>m.getDiagnosticTransport());
+        const isolated=await reportingTransport;client=isolated.sdk;reporter=isolated.uid;
+      }
       if(epoch!==generation)return;
-      // Upload only the verified user's bounded, allowlisted error summary.
-      const {slot,code,kind,operation,page,device,browser,line,count,file}=entry;
-      const data={slot,code:cloudCodes.has(code)?code:'unknown',kind,
-        operation:cloudOperations.has(operation)?operation:'portal',page:page==='family.html'?'public':page,
-        device,browser:browser==='Samsung Internet'?'Other':browser,version:VERSION,line,count,
-        file:cloudFiles.has(file)?file:'',status:'open',uid,updatedAt:sdk.serverTimestamp()};
-      await sdk.setDoc(sdk.doc(sdk.db,'clientDiagnostics',uid+'_'+slot),data);
+      const {slot,localTime,...data}=entry;
+      await client.setDoc(client.doc(client.db,'clientDiagnostics',reporter+'_'+slot),{...data,uid:reporter,slot,updatedAt:client.serverTimestamp()});
     }catch(_){/* Reports are best-effort. Never interrupt sign-in or recursively report transport errors. */}
     finally{pendingUploads.delete(entry.slot);}
   }
   function reset(user) {
-    const next=user?.emailVerified===true && user.email && !user.isAnonymous ? user.uid : null;
+    const next=user && user.email && !user.isAnonymous ? user.uid : null;
     if(next===uid)return;
-
-    uid=next;generation++;local=[];cloudRows=[];admin=false;busy=false;
+    const queued=uid===null ? local : [];
+    uid=next;generation++;local=queued;cloudRows=[];admin=false;busy=false;
     // Page-wide reporting limits survive account changes.
     if(panel())panel().hidden=true;
     const link=document.getElementById('staff-diagnostics-link');if(link)link.hidden=true;
@@ -182,7 +179,7 @@
     try {
       const result=await sdk.getDocsFromServer(sdk.query(sdk.collection(sdk.db,'clientDiagnostics'),sdk.orderBy('updatedAt','desc'),sdk.limit(100)));
       if(epoch!==generation||!admin)return;
-      cloudRows=result.docs.map(s=>({id:s.id,...s.data()}));render();status('Latest 100 reports loaded. Only verified sessions send reports. Offline, blocked-script and reporting-service failures may be missing.');
+      cloudRows=result.docs.map(s=>({id:s.id,...s.data()}));render();status('Latest 100 reports loaded. Signed-out and unverified failures can report with patch 67 rules. Offline, blocked-script and reporting-service failures may be missing.');
     } catch(_){if(epoch===generation)status('Reports could not load. Deploy the supplied rules and verify developer access, then retry.');}
     finally {if(epoch===generation)busy=false;}
   }

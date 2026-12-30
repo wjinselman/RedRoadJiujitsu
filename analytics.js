@@ -72,13 +72,13 @@
       }
       return;
     }
-    const name = url.pathname === '/family.html' ? 'family_enrollment_click' : url.pathname === '/waiver.html' && url.searchParams.get('trial') === '1' ? 'trial_click' : url.pathname === '/enroll.html' ? 'enroll_click' : null;
+    const name = url.pathname === '/waiver.html' && url.searchParams.get('trial') === '1' ? 'trial_click' : url.pathname === '/enroll.html' ? 'enroll_click' : null;
     if (name) { try { window.gtag('event',name); window.clarity('event',name); } catch {} }
   });
   // Retain cookies only after an affirmative choice; never collect on private pages.
   if (choice!=='accepted' || blocked) { try { cleanCookies(); } catch {} }
   start();
-  window.RedRoadAnalytics=Object.freeze({version:'20261230',status(){return {production,privacyPage,blocked,excluded:excluded(),consent:choice==='accepted'?'granted':'denied',started,measurementId:'G-64ZS7MSHJ0'};}});
+  window.RedRoadAnalytics=Object.freeze({version:'20261210',status(){return {production,privacyPage,blocked,excluded:excluded(),consent:choice==='accepted'?'granted':'denied',started,measurementId:'G-64ZS7MSHJ0'};}});
   if (blocked) return;
   const panel=document.createElement('section');
   panel.id='rr-cookie-notice';

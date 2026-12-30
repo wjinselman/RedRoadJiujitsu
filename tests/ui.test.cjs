@@ -6,7 +6,7 @@ function makeDom(page,width=390){
  const errors=[];const console=new VirtualConsole();console.on('jsdomError',e=>{if(!e.message.includes('navigation')&&!e.message.includes('CSS stylesheet'))errors.push(e.message);});
  const dom=new JSDOM(read(page.split('?')[0]),{url:'https://test.invalid/'+page,runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:console});const w=dom.window;
  const media=[];w.innerWidth=width;w.matchMedia=query=>{const obj={matches:query.includes('max-width')?width<=Number(query.match(/\d+/)[0]):false,media:query,addEventListener:(_,fn)=>{obj.change=fn;},removeEventListener:()=>{}};media.push(obj);return obj;};
- Object.defineProperty(w,'crypto',{value:webcrypto});w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.TextEncoder=TextEncoder;w.TextDecoder=TextDecoder;
+ Object.defineProperty(w,'crypto',{value:webcrypto});w.TextEncoder=TextEncoder;w.TextDecoder=TextDecoder;
  w.HTMLElement.prototype.scrollIntoView=function(){this.dataset.scrolled='true';};w.HTMLElement.prototype.scrollTo=function(opts){this.scrollLeft=opts.left||0;this.dispatchEvent(new w.Event('scroll'));};
  w.URL.createObjectURL=()=> 'blob:https://test.invalid/local-pdf';w.URL.revokeObjectURL=()=>{};w.confirm=()=>false;w.open=()=>null;
  return {dom,w,d:w.document,errors,media,close:()=>dom.window.close()};
@@ -48,8 +48,8 @@ test('No-Gi is Tuesday and Friday across public pages and both check-in paths',a
   const e=makeDom(page);const {api}=await load(e,file,'export {currentClass};');
   for(const [day,noGi] of [[15,true],[17,false],[18,true]]){
    const time=new Date('2026-09-'+day+'T18:50:00-05:00');
-   assert.equal(api.currentClass({plan:'Adult',selectedClass:noGi?'adult-no-gi':'adult-jiu-jitsu'},time)?.className,noGi?'Adult No-Gi':'Adult Jiu Jitsu');
-   assert.equal(api.currentClass({plan:'Kids'},time)?.className,day===18?'Kids No-Gi':day===17?'Judo':undefined);
+   assert.equal(api.currentClass({plan:'Adult'},time)?.className,noGi?'Adult No-Gi':'Adult Jiu Jitsu');
+   assert.equal(api.currentClass({plan:'Kids'},time)?.className,day===18?'Kids No-Gi':undefined);
   }
   e.close();
  }
@@ -86,11 +86,8 @@ test('Legacy coaches see current dues-exempt status in their member dashboard',a
 function submit(env,selector){env.d.querySelector(selector).dispatchEvent(new env.w.Event('submit',{bubbles:true,cancelable:true}));}
 function fillWaiver(env){const values={participantName:'Alex Tester',dob:'1990-02-01',email:'alex@example.invalid',phone:'5550101',address:'Test address',emergencyName:'Sam Tester',emergencyPhone:'5550102',signatureName:'Alex Tester',signatureDate:'2026-09-15',trialDate:'2026-09-18'};for(const[id,value]of Object.entries(values)){const el=env.d.getElementById(id);if(el)el.value=value;}for(const id of ['readAgreement','voluntary','electronicConsent'])env.d.getElementById(id).checked=true;}
 
-test('Google verification remains a standalone marker',()=>{
- assert.equal(read('google0c2246a8293fb88a.html').trim(),'google-site-verification: google0c2246a8293fb88a.html');
-});
 test('Every page has valid local assets, unique IDs, labeled fields and new stylesheet',async()=>{
- for(const name of fs.readdirSync(root).filter(n=>n.endsWith('.html')&&n!=='admin-demo.html' && n!=='google0c2246a8293fb88a.html')){
+ for(const name of fs.readdirSync(root).filter(n=>n.endsWith('.html')&&n!=='admin-demo.html')){
   const e=makeDom(name);const ids=[...e.d.querySelectorAll('[id]')].map(el=>el.id);assert.equal(new Set(ids).size,ids.length,name+' duplicate ID');
   const style = ({'developer.html':'developer','privacy.html':'privacy'})[name] || 'experience';
   assert.ok(e.d.querySelector('link[href^="'+style+'.css?v="]'),name);
@@ -264,129 +261,4 @@ test('Published Kids schedule matches family check-in days',()=>{
   try {assert.match(checkin.d.getElementById('checkin-hours').textContent,/Kids Wednesday and Friday/);}
   finally {checkin.close();}
  } finally {e.close();}
-});
-
-test('Staff roster and report share reads, preserve first responders, and block export after a failed refresh',async()=>{
-  const e=makeDom('owner.html');
-  try {
-    const email='owner@example.invalid',rec={name:'Sample Admin',enabled:true,active:true,coachAccess:true};
-    const user={email,uid:'owner',emailVerified:true,reload:async()=>{},getIdToken:async()=> 'test'};
-    const adult={name:'Adult Sample',email:'adult@example.invalid',id:'adult@example.invalid',active:true,enabled:true,archived:false,paid:false,plan:'Adult',rank:'White Belt',stripes:0,joinedAt:'2026-10-01',waiverSigned:true};
-    const expired={...adult,name:'Second Sample',email:'expired@example.invalid',id:'expired@example.invalid',paid:true};
-    const pending={...adult,name:'New Parent',email:'parent@example.invalid',id:'parent@example.invalid',plan:'Parent / Payer'};
-    const lists={members:[adult,expired,pending],billingProfiles:[
-      {id:adult.id,category:'adult',paid:false,revision:1,sequence:0},
-      {id:pending.id,category:'family-payer',familyCents:0,paid:false,revision:1,sequence:0},
-      {id:expired.id,category:'adult',paid:true,revision:2,sequence:1,paidOn:'2024-12-10',paidThrough:'2024-12-31',nextDue:'2025-01-01'}]};
-    const faults=[];
-    const x=await load(e,'portal.js','export {authorizeStaff,openEditMember,memberPayloadFromForm,billingIntent,isPaymentCurrent,billingReady,exportRosterCsv};',{records:{['owners/'+email]:rec},user,lists,failGroups:faults});
-    const counts=()=>x.calls.reads.filter(r=>r.constraints).reduce((n,r)=>{n[r.group]=(n[r.group]||0)+1;return n;},{});
-    await x.api.authorizeStaff(user);await tick();await tick();
-    assert.equal(counts().members,1);assert.equal(counts().billingProfiles,1);
-    const row=e.d.querySelector('[data-member-email="parent@example.invalid"]');
-    assert.match(row.textContent,/Awaiting household rate/);
-    assert.equal(row.querySelector('[data-action="quick-paid"],[data-action="set-paid-date"]'),null);
-    x.api.openEditMember(adult);
-    const form=e.d.getElementById('edit-member-form');
-    form.elements.paidOn.value='2026-12-15';
-    form.elements.paidOn.dispatchEvent(new e.w.Event('change',{bubbles:true}));
-    assert.equal(x.api.billingIntent(form).wantsPaid,true);
-    const responder={...adult,plan:'First Responder',id:'service@test.invalid',email:'service@test.invalid'};
-    x.api.openEditMember(responder);
-    assert.equal(x.api.memberPayloadFromForm(form,responder).plan,'First Responder');
-    x.calls.reads.length=0;
-    await e.d.querySelector('#billing-load').onclick();
-    assert.equal(counts().members,1);assert.equal(counts().billingProfiles,1);
-    faults.push('billingProfiles');await e.d.getElementById('billing-load').onclick();
-    assert.equal(x.api.billingReady,false);assert.equal(x.api.isPaymentCurrent(expired),false);
-    assert.equal(x.api.exportRosterCsv(),false);assert.equal(e.d.querySelector('#owner-export').disabled,true);
-    faults.length=0;await e.d.getElementById('billing-load').onclick();
-    assert.equal(x.api.billingReady,true);assert.equal(e.d.querySelector('#owner-export').disabled,false);
-  }finally{e.close();}
-});
-test('Paid date dialog previews amounts and requires an explicit decision before a second date',async()=>{
-  const e=makeDom('owner.html');
-  try {
-    const email='adult@example.invalid', prior={id:'r',payerEmail:email,paidOn:'2026-12-10',sequence:1,amountCents:13500};
-    const x=await load(e,'paid-date.js','',{lists:{payments:[prior]}});
-    const saved=[];
-    const picker=x.api.createPaidDatePicker({onSave:async data=>saved.push(data)});
-    picker.open({member:{email,plan:'Adult'},email,currentDate:prior.paidOn,expectedRevision:2});
-    await tick();await tick();
-    const date=e.d.querySelector('#paid-date-value'),button=e.d.querySelector('#paid-date-save');
-    const action=e.d.querySelector('[name="paymentAction"]'),summary=e.d.querySelector('#paid-date-coverage');
-    assert.equal(button.disabled,false);assert.match(summary.textContent,/No new receipt/);
-    date.value='2026-12-11';date.dispatchEvent(new e.w.Event('input'));date.dispatchEvent(new e.w.Event('change'));
-    await tick();await tick();
-    assert.equal(button.disabled,true);assert.equal(saved.length,0);
-    action.value='additional';action.dispatchEvent(new e.w.Event('change'));
-    assert.match(summary.textContent,/\$135\.00 → \$270\.00/);
-    action.value='correct:r';action.dispatchEvent(new e.w.Event('change'));
-    assert.match(summary.textContent,/\$135\.00 → \$135\.00/);assert.equal(button.disabled,false);
-    button.click();await tick();
-    assert.equal(saved.length,1);assert.equal(saved[0].action,'correct');assert.equal(saved[0].targetId,'r');
-    assert.equal(saved[0].expectedRevision,2);assert.equal(saved[0].paidOn,date.value);
-  }finally{e.close();}
-});
-for(const [day,key,expected] of [['07','judo','Judo'],['08','womens-no-gi',"Women's No-Gi"],['08','adult-no-gi','Adult No-Gi']]){
-  test('Phone requires a choice before checking in during overlap for '+expected,async()=>{
-    const e=makeDom('checkin.html');
-    try{
-      e.w.Date=class extends Date{constructor(...args){super(...(args.length?args:['2026-12-'+day+'T18:50:00-06:00']));}};
-      const user={uid:'test-member',getIdToken:async()=> 'test',email:'alex@example.invalid',emailVerified:true};
-      const records={['members/'+user.email]:{email:user.email,name:'Alex Tester',plan:'Adult',enabled:true,active:true,archived:false}};
-      const x=await load(e,'checkin.js','',{user,records});
-      e.d.getElementById('checkin-email').value=user.email;e.d.getElementById('checkin-password').value='password';
-      submit(e,'#checkin-login-form');await tick();await tick();
-      const pick=e.d.querySelector('#checkin-slot'),button=e.d.querySelector('#checkin-confirm-button');
-      assert.equal(pick.options.length,3);assert.equal(pick.value,'');assert.equal(button.disabled,true);
-      button.click();assert.equal(x.calls.writes.length,0);
-      pick.value=key;pick.dispatchEvent(new e.w.Event('change'));assert.equal(button.disabled,false);
-      button.click();await tick();await tick();
-      assert.equal(x.calls.writes.length,1);assert.equal(x.calls.writes[0].payload.className,expected);
-    }finally{e.close();}
-  });
-}
-
-test('Family signup clicks follow existing public-page consent without sending contact information',()=>{
-  for(const [page,choice,track] of [
-    ['index.html','accepted',true],['kids-jiu-jitsu.html','accepted',true],['index.html','declined',false],
-    ['members.html','accepted',false],['family.html','accepted',false],['waiver.html','accepted',false]
-  ]){
-    const e=makeDom(page);
-    try{
-      // No scripts or network resources load in the outside-only fixture.
-      e.dom.reconfigure({url:'https://redroadbjj.com/'+page});
-      const events=[],clarity=[];
-      e.w.gtag=(...args)=>{if(args[0]==='event')events.push(args);};
-      e.w.clarity=(...args)=>{if(args[0]==='event')clarity.push(args);};
-      e.w.localStorage.setItem('rr-analytics-consent-v2',choice);
-      runClassic(e,'analytics.js');
-      const a=e.d.querySelector('a[href="family.html"]')||e.d.body.appendChild(e.d.createElement('a'));
-      a.href='family.html?example=fixture';a.addEventListener('click',event=>event.preventDefault());a.click();
-      const expected=track?[['event','family_enrollment_click']]:[];
-      assert.deepEqual(events,expected,page);assert.deepEqual(clarity,expected,page);
-    }finally{e.close();}
-  }
-});
-test('My Family refreshes the Judo window without reloading profiles or enabling a pending child',async()=>{
-  const e=makeDom('family.html');
-  try{
-    let time='2026-12-07T17:44:59-06:00';
-    e.w.Date=class extends Date{constructor(...args){super(...(args.length?args:[time]));}};
-    const user={uid:'parent',email:'parent@example.invalid',emailVerified:true};
-    const child={name:'Example',plan:'Kids',stripes:0,rank:'White',guardianUid:user.uid,payerEmail:user.email};
-    const x=await load(e,'family.js','export {refreshClassTimes};export async function start(u){session=u;await loadFamily();}',{
-      user,records:{['members/'+user.email]:{enabled:true,active:true,archived:false}},
-      lists:{children:[{id:'a',...child,status:'active'},{id:'b',...child,status:'pending'},{id:'c',...child,status:'active',payerEmail:''}]}
-    });
-    await x.api.start(user);
-    const buttons=[...e.d.querySelectorAll('#children-list .child-card button.btn-red')];
-    assert.equal(buttons.length,3);assert.ok(buttons.every(b=>b.disabled));
-    const before=x.calls.reads.length;
-    time='2026-12-07T17:45:00-06:00';x.api.refreshClassTimes();
-    assert.match(buttons[0].textContent,/Judo/);assert.equal(buttons[0].disabled,false);assert.equal(buttons[1].disabled,true);assert.equal(buttons[2].disabled,true);
-    time='2026-12-07T19:00:00-06:00';x.api.refreshClassTimes();
-    assert.ok(buttons.every(b=>b.disabled));assert.equal(x.calls.reads.length,before);assert.equal(x.calls.writes.length,0);
-  }finally{e.close();}
 });

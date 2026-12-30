@@ -1,14 +1,14 @@
 import {db,auth,doc,getDocFromServer,getDocsFromServer,collection,query,where,limit,startAfter,serverTimestamp,onAuthStateChanged} from './firebase-client.js?v=54-member-nav';
 import {runTransaction} from 'https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js';
-import {status,planSave,gymDate,familyPayerProfile,needsBillingReview,applyCorrections} from './billing-model.js?v=rr-20261230';
+import {status,planSave,gymDate,familyPayerProfile} from './billing-model.js?v=family-billing-20261221';
 export const profiles=new Map();
 export const billingMembers=new Map();
 export let billingReady=false;
 let billingGeneration=0;
 if(auth) onAuthStateChanged(auth,()=>{billingGeneration++;profiles.clear();billingMembers.clear();billingReady=false;});
-export async function loadBillingProfiles(firstMembersPage=null){
+export async function loadBillingProfiles(){
   const generation=++billingGeneration;
-  billingReady=false;
+  billingReady=false;profiles.clear();billingMembers.clear();
   const result=new Map();let cursor;
   for(;;){
     const page=await getDocsFromServer(query(collection(db,'billingProfiles'),...(cursor?[startAfter(cursor)]:[]),limit(250)));
@@ -19,16 +19,14 @@ export async function loadBillingProfiles(firstMembersPage=null){
   }
   const members=new Map();cursor=null;
   for(;;){
-    const page=(!cursor && firstMembersPage) ? await firstMembersPage : await getDocsFromServer(query(collection(db,'members'),...(cursor?[startAfter(cursor)]:[]),limit(250)));
+    const page=await getDocsFromServer(query(collection(db,'members'),...(cursor?[startAfter(cursor)]:[]),limit(250)));
     if(generation!==billingGeneration)return;
     page.docs.forEach(s=>members.set(s.id,{...s.data(),email:s.id}));
     if(page.docs.length<250)break;cursor=page.docs.at(-1);
   }
-  profiles.clear();billingMembers.clear();
   for(const [k,v] of result)profiles.set(k,v);
   for(const [k,v] of members)billingMembers.set(k,v);
   billingReady=true;
-  return {members,profiles:result};
 }
 export async function loadMyBilling(email){
   const generation=++billingGeneration;profiles.clear();
@@ -58,14 +56,11 @@ export async function ensureNoCoveredMembers(email){
 }
 export async function saveWithBilling(payload,previous,intent,directoryChange){
   if(!billingReady)throw Error('Billing could not load. Refresh the roster before saving a payment.');
+  const email=payload.email,memberRef=doc(db,'members',email),profileRef=doc(db,'billingProfiles',email);
+  const expectedRevision=profiles.get(email)?.revision||0;
+  if(intent.category!=='family-payer')await ensureNoCoveredMembers(email);
   const actor=auth.currentUser?.email?.toLowerCase();
   if(!actor)throw Error('Please sign in again.');
-  const email=payload.email,memberRef=doc(db,'members',email),profileRef=doc(db,'billingProfiles',email);
-  const expectedRevision=intent.expectedRevision??(profiles.get(email)?.revision||0);
-  const receipts=intent.paidOn && intent.wantsPaid && !intent.keepBilling && intent.category!=='family-covered'
-    ? await receiptsForDate(email,intent.paidOn) : [];
-  if(intent.category!=='family-payer')await ensureNoCoveredMembers(email);
-  if(auth.currentUser?.email?.toLowerCase()!==actor||!billingReady)throw Error('Refresh billing before saving.');
   let writtenProfile,initializedPayer=null;
   const result=await runTransaction(db,async tx=>{
     const fresh=await tx.get(memberRef);
@@ -75,7 +70,6 @@ export async function saveWithBilling(payload,previous,intent,directoryChange){
     if(!previous && fresh.exists())throw Error('This member already exists. Refresh the roster and use Edit.');
     if(previous && !fresh.exists())throw Error('This member was removed. Refresh the roster.');
     const live=fresh.exists()?fresh.data():null;
-    if(!previous && profile && !intent.reviewed)throw Error('This address has prior billing history. Review it before adding this member.');
     const changes={};
     for(const [key,value] of Object.entries(payload)){
       if(key==='createdAt' && live)continue;
@@ -89,12 +83,11 @@ export async function saveWithBilling(payload,previous,intent,directoryChange){
     if(intent.category==='family-covered'){
       const payerSnap=await tx.get(doc(db,'billingProfiles',intent.payerEmail));
       const payerMember=await tx.get(doc(db,'members',intent.payerEmail));
-      if(!payerMember.exists() || payerMember.data().archived!==false || !payerMember.data().active || !payerMember.data().enabled)throw Error('Select an active, enabled family payer.');
+      if(!payerMember.exists() || payerMember.data().archived===true)throw Error('The family payer must be an existing, unarchived member.');
       payer=familyPayerProfile(payerMember.data(),payerSnap.exists()?payerSnap.data():null);
-      if(payer?.familyCents===0||needsBillingReview(payerMember.data(),payer))throw Error('Review the family payer and confirm dues first.');
       if(payer&&!payerSnap.exists())payerToCreate={...payer,updatedAt:serverTimestamp(),updatedBy:actor};
     }
-    const planned=planSave({member:payload,oldMember:live,profile,payer,...intent,receipts,today:gymDate()});
+    const planned=planSave({member:payload,oldMember:live,profile,payer,...intent,today:gymDate()});
     const newProfile={...planned.profile,updatedAt:serverTimestamp(),updatedBy:actor};
     const receiptId=email+'_'+String(newProfile.sequence).padStart(6,'0');
     // All reads precede writes. Member status, coverage dates and the receipt
@@ -110,33 +103,17 @@ export async function saveWithBilling(payload,previous,intent,directoryChange){
   if(auth.currentUser?.email?.toLowerCase()===actor){profiles.set(email,writtenProfile);billingMembers.set(email,payload);if(initializedPayer)profiles.set(intent.payerEmail,initializedPayer);}
   return result;
 }
-async function readRows(name,filters){
-  const rows=[];let cursor;
-  for(;;){
-    const page=await getDocsFromServer(query(collection(db,name),...filters,...(cursor?[startAfter(cursor)]:[]),limit(250)));
-    page.docs.forEach(s=>rows.push({...s.data(),id:s.id}));
-    if(page.docs.length<250)return rows;
-    cursor=page.docs.at(-1);
-  }
-}
-async function readLedger(filters,month,payerEmail){
-  const scoped=payerEmail?[where('payerEmail','==',payerEmail)]:[];
-  const [rows,corrections]=await Promise.all([
-    readRows('payments',[...filters,...scoped]),
-    readRows('paymentCorrections',[where('periodStart','==',month+'-01'),...scoped])
-  ]);
-  return applyCorrections(rows,corrections);
-}
-// Equality filters use the existing periodStart field. Every app payment also
-// advances the profile revision checked inside the transaction after this read.
-export function receiptsForDate(email,paidOn){
-  const month=paidOn.slice(0,7);
-  return readLedger([where('periodStart','==',month+'-01')],month,email);
-}
 export async function paymentsForMonth(month){
   if(!/^\d{4}-\d{2}$/.test(month))throw Error('Choose a report month.');
   const [y,m]=month.split('-').map(Number);
   if(m<1||m>12)throw Error('Choose a valid month.');
   const end=new Date(Date.UTC(y,m,1)).toISOString().slice(0,10);
-  return readLedger([where('paidOn','>=',month+'-01'),where('paidOn','<',end)],month);
+  const rows=[];let cursor;
+  for(;;){
+    const page=await getDocsFromServer(query(collection(db,'payments'),where('paidOn','>=',month+'-01'),where('paidOn','<',end),...(cursor?[startAfter(cursor)]:[]),limit(250)));
+    page.docs.forEach(s=>rows.push({id:s.id,...s.data()}));
+    if(page.docs.length<250)break;
+    cursor=page.docs.at(-1);
+  }
+  return rows;
 }

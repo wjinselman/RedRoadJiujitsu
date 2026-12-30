@@ -1,4 +1,4 @@
-import {status,exempt,monthlyCents,defaultCategory,gymDate} from './billing-model.js?v=rr-20261230';
+import {status,exempt,BILLING_CATEGORIES,defaultCategory,gymDate} from './billing-model.js?v=judo80-20261021';
 export const dayBefore=(date,n)=>{const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-n);return d.toISOString().slice(0,10);};
 export function summarize({members=[],billing=[],attendance=[],payments=[],trials=[],children=[]},today=gymDate()) {
  const roster=members.filter(m=>!m.archived),active=roster.filter(m=>m.active),profiles=new Map(billing.map(p=>[p.id,p]));
@@ -7,13 +7,10 @@ export function summarize({members=[],billing=[],attendance=[],payments=[],trial
  const last=new Map();for(const a of recent)if(a.classDate>(last.get(a.memberEmail)||''))last.set(a.memberEmail,a.classDate);
  const due=[],locked=[],unpaidVisits=[],quality=[],missing=[],atRisk=[];let dueCents=0;
  for(const m of roster){
-  const p=profiles.get(m.email),payer=profiles.get(p?.payerEmail),state=status(m,p,payer,today),paid=state.current;
-  if(m.active&&(state.review||state.pending))quality.push({name:m.name||m.email,issue:state.label});
-  if(m.active&&!paid&&!state.review&&!state.pending&&!exempt(m)&&p?.category!=='family-covered'){
-    due.push(m);dueCents+=monthlyCents(p?.category||defaultCategory(m),p);
-  }
+  const p=profiles.get(m.email),payer=profiles.get(p?.payerEmail),paid=status(m,p,payer,today).current;
+  if(m.active&&!paid&&!exempt(m)){due.push(m);if(p?.category!=='family-covered')dueCents+=(BILLING_CATEGORIES[p?.category||defaultCategory(m)]?.cents||0);}
   if(paid&&(!m.enabled||!m.active))locked.push(m);
-  if(!paid&&!state.review&&!state.pending&&current.some(a=>a.memberEmail===m.email))unpaidVisits.push(m);
+  if(!paid&&current.some(a=>a.memberEmail===m.email))unpaidVisits.push(m);
   if(m.plan!=='Parent / Payer'&&!m.waiverSigned&&!m.waiverExemption?.exempt)missing.push(m);
   for(const [condition,issue]of [[!m.email,'Missing email'],[!m.phone,'Missing phone'],[!m.plan,'Missing program'],[p?.category==='family-covered'&&(!payer||payer.category!=='family-payer'),'Invalid family payer'],[m.id&&m.email!==m.id,'Email / record ID mismatch']])if(condition)quality.push({name:m.name||m.email,issue});
   if(m.active){const latest=last.get(m.email),joined=m.joinedAt||'',since=latest||joined;if((since&&since<=dayBefore(today,14))||!since)atRisk.push({name:m.name||m.email,last:latest||'None in loaded window',band:!since?'Unknown join date':since<=dayBefore(today,30)?'30+ days':'14–29 days'});}

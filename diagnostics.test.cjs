@@ -1,7 +1,7 @@
 const {test,after}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const {JSDOM}=require('jsdom');
 const envs=[];after(()=>envs.forEach(d=>d.window.close()));const tick=()=>new Promise(r=>setImmediate(r));
 function setup(){
- const d=new JSDOM(fs.readFileSync(path.join(__dirname,'../developer.html'),'utf8'),{url:'https://test.invalid/owner.html?email=secret@example.invalid',runScripts:'outside-only'});envs.push(d);
+ const d=new JSDOM(fs.readFileSync(path.join(__dirname,'../owner.html'),'utf8'),{url:'https://test.invalid/owner.html?email=secret@example.invalid',runScripts:'outside-only'});envs.push(d);
  const w=d.window;const calls=[];let observer;let rows=[];let readFailure=false;let pending;
  w.eval(fs.readFileSync(path.join(__dirname,'../diagnostics.js'),'utf8'));
  const sdk={auth:{},db:{},onAuthStateChanged:(_,cb)=>observer=cb,doc:(_,g,id)=>({g,id}),collection:(_,g)=>({g}),query:(q,...c)=>({...q,c}),orderBy:(...v)=>v,limit:n=>n,serverTimestamp:()=>({stamp:true}),setDoc:async(ref,data,opts)=>{calls.push({ref,data,opts});if(sdk.fail)throw Error('fail');},getDocsFromServer:async()=>{if(pending)await pending;if(readFailure)throw Error('failed');return {docs:rows.map((r,i)=>({id:'row'+i,data:()=>r}))};}};
@@ -31,7 +31,7 @@ test('anonymous and unverified errors never write; auth changes clear local data
 test('board stays hidden until authorized; signout hides and empties it',async()=>{
  const e=setup();const d=e.w.document;assert.equal(d.querySelector('#diagnostics-card').hidden,true);e.api.showAdmin(true);assert.equal(d.querySelector('#diagnostics-card').hidden,false);
  e.setRows([row]);d.querySelector('#diagnostics-refresh').click();await tick();assert.equal(d.querySelectorAll('#diagnostics-list details').length,1);
- e.observer(null);assert.equal(d.querySelector('#diagnostics-card').hidden,true);assert.equal(d.querySelector('#diagnostics-list').textContent,'');assert.equal(d.querySelector('#staff-diagnostics-link'),null);
+ e.observer(null);assert.equal(d.querySelector('#diagnostics-card').hidden,true);assert.equal(d.querySelector('#diagnostics-list').textContent,'');assert.equal(d.querySelector('#staff-diagnostics-link').hidden,true);
 });
 test('expanded details survive manual refresh; resolving hides only after confirmed save',async()=>{
  const e=setup();const d=e.w.document;e.api.showAdmin(true);e.setRows([row]);d.querySelector('#diagnostics-refresh').click();await tick();d.querySelector('#diagnostics-list details').open=true;

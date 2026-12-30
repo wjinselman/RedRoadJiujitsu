@@ -345,9 +345,7 @@ service cloud.firestore {
     }
 
     function validBilling(d) {
-      return d.keys().hasOnly(['category','payerEmail','paid','paidOn','paidThrough','nextDue','manualStatusOnly','sequence','revision','updatedAt','updatedBy','coverageMonths','familyCents'])
-        && (!('familyCents' in d) || (d.category == 'family-payer' && d.familyCents is int && d.familyCents >= 0 && d.familyCents <= 30000 && (d.familyCents > 0 || (d.paid == false && d.paidOn == ''))))
-        && (!('coverageMonths' in d) || (d.coverageMonths is list && d.coverageMonths.size() <= 120))
+      return d.keys().hasOnly(['category','payerEmail','paid','paidOn','paidThrough','nextDue','manualStatusOnly','sequence','revision','updatedAt','updatedBy'])
         && d.category in ['adult','kids','service','judo','family-payer','family-covered']
         && d.payerEmail is string && d.payerEmail.size() <= 254
         && d.paid is bool && d.manualStatusOnly is bool
@@ -389,17 +387,10 @@ service cloud.firestore {
       let kids = d.className == (noGi ? 'Kids No-Gi' : 'Kids Jiu Jitsu');
       let adult = d.className == (noGi ? 'Adult No-Gi' : 'Adult Jiu Jitsu');
       return local.dayOfWeek() <= 5 && d.classDate == date
-        && ((((kids && local.dayOfWeek() in [3,5]) || (d.className == 'Judo' && local.dayOfWeek() in [1,4]) || (d.className == "Women's No-Gi" && local.dayOfWeek() == 2)) && minutes >= 1065 && minutes < 1140) || (adult && minutes >= 1125 && minutes < 1200));
-    }
-    // Legacy Family members choose Adult or Kids on the phone.
-    function includedClass(d, member) {
-      let plan = member.get('plan','').lower();
-      let adult = plan.matches('.*(adult|family|coach|military|service|first responder).*');
-      return d.className == "Women's No-Gi" ? adult
-        : (d.className != 'Judo' || adult || plan.matches('.*(kid|judo).*'));
+        && ((((kids && local.dayOfWeek() in [3,5]) || (d.className == 'Judo' && local.dayOfWeek() in [1,4])) && minutes >= 1065 && minutes < 1140) || (adult && minutes >= 1125 && minutes < 1200));
     }
     function attendanceKey(d, id) {
-      let keys = {'Judo':'judo',"Women's No-Gi":'womens-no-gi','Kids Jiu Jitsu':'kids-jiu-jitsu','Kids No-Gi':'kids-no-gi','Adult Jiu Jitsu':'adult-jiu-jitsu','Adult No-Gi':'adult-no-gi'};
+      let keys = {'Judo':'judo','Kids Jiu Jitsu':'kids-jiu-jitsu','Kids No-Gi':'kids-no-gi','Adult Jiu Jitsu':'adult-jiu-jitsu','Adult No-Gi':'adult-no-gi'};
       return d.className in keys && d.classDate.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
         && id == d.classDate + '_' + d.memberEmail + '_' + keys[d.className];
     }
@@ -413,7 +404,7 @@ service cloud.firestore {
         && d.page in ['owner.html','members.html','kiosk.html','enroll.html','waiver.html','index.html','visit.html','checkin.html','activate.html','developer.html','public']
         && d.device in ['iOS','Android','Desktop'] && d.browser in ['Edge','Chrome','Firefox','Safari','Other']
         && d.get('file','') in ['', 'developer.js', 'dev-metrics.js', 'weekly-updates.js', 'account-nav.js', 'admin-alerts.js', 'analytics.js', 'attendance-month.js', 'billing-model.js', 'billing-report.js', 'billing-store.js', 'billing-ui.js', 'checkin.js', 'class-schedule.js', 'dashboard-sections.js', 'diagnostics.js', 'email-setup.js', 'enroll-prod14.js', 'enroll.js', 'experience.js', 'firebase-auth-client.js', 'firebase-client.js', 'firebase-config.js', 'firebase-kiosk-client.js', 'kiosk.js', 'launch-config.js', 'member-button.js', 'mobile-nav.js', 'paid-date.js', 'portal.js', 'quick-paid.js', 'rank-model.js', 'top-attendance.js', 'ui-utils.js', 'waiver-pdf.js', 'waiver-prod14.js', 'waiver.js']
-        && d.version in ['54-diagnostics','56-dev-console','68-diagnostics'] && d.line is int && d.line >= 0 && d.line <= 100000
+        && d.version in ['54-diagnostics','56-dev-console'] && d.line is int && d.line >= 0 && d.line <= 100000
         && d.count is int && d.count > 0 && d.count <= 9999
         && d.status == 'open' && d.updatedAt == request.time;
     }
@@ -438,8 +429,7 @@ service cloud.firestore {
     }
     function validFamilyPayer(email) {
       return email != ''
-        && getAfter(/databases/$(database)/documents/billingProfiles/$(email)).data.category == 'family-payer'
-        && getAfter(/databases/$(database)/documents/billingProfiles/$(email)).data.get('familyCents', 30000) > 0
+        && get(/databases/$(database)/documents/billingProfiles/$(email)).data.category == 'family-payer'
         && get(/databases/$(database)/documents/members/$(email)).data.active == true
         && get(/databases/$(database)/documents/members/$(email)).data.enabled == true
         && get(/databases/$(database)/documents/members/$(email)).data.archived == false;
@@ -520,7 +510,7 @@ service cloud.firestore {
       let child = get(/databases/$(database)/documents/children/$(d.childId)).data;
       return childAccess(child) && child.status == 'active' && validFamilyPayer(child.payerEmail)
         && d.memberEmail == d.childId && d.memberName == child.name
-        && d.className in ['Kids Jiu Jitsu','Kids No-Gi','Judo'];
+        && d.className in ['Kids Jiu Jitsu','Kids No-Gi'];
     }
 
     // ROOT ACCESS: developer records are console-managed only.
@@ -613,27 +603,6 @@ service cloud.firestore {
                   && request.query.limit <= 250;
       allow create, update: if isManager() && validBilling(request.resource.data);
       allow delete: if isManager();
-    }
-
-    // An owner can correct the day of an existing receipt within its month only.
-    // The receipt, amount and previous corrections stay immutable.
-    function validCorrection(d) {
-      let original = get(/databases/$(database)/documents/payments/$(d.receiptId)).data;
-      let profile = getAfter(/databases/$(database)/documents/billingProfiles/$(d.payerEmail)).data;
-      return d.keys().hasOnly(['receiptId','payerEmail','originalDate','priorDate','paidOn','periodStart','revision','createdAt','recordedBy'])
-        && d.payerEmail == original.payerEmail && d.periodStart == original.periodStart
-        && d.originalDate == original.paidOn && d.priorDate is string && d.priorDate.size() == 10
-        && d.paidOn is string && d.paidOn.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
-        && d.paidOn[0:7] == original.paidOn[0:7] && d.paidOn != d.priorDate
-        && d.revision is int && d.revision == profile.revision && profile.updatedAt == request.time
-        && profile.updatedBy == authEmail() && d.createdAt == request.time && d.recordedBy == authEmail();
-    }
-    match /paymentCorrections/{id} {
-      allow get: if isManager();
-      allow list: if isManager() && request.query.limit != null && request.query.limit <= 250;
-      allow create: if isManager() && validCorrection(request.resource.data)
-        && id == request.resource.data.payerEmail + '_' + string(request.resource.data.revision);
-      allow update, delete: if false;
     }
 
     // Payment entries are visible to managers and append-only from the app.
@@ -764,7 +733,6 @@ service cloud.firestore {
                     && get(/databases/$(database)/documents/members/$(authEmail())).data.active == true
                     && get(/databases/$(database)/documents/members/$(authEmail())).data.enabled == true
                     && get(/databases/$(database)/documents/members/$(authEmail())).data.archived != true
-                    && includedClass(request.resource.data, get(memberPath()).data)
                     && !exists(/databases/$(database)/documents/attendance/$(attendanceId)))
                   || (isDeveloper() && validAttendance(request.resource.data)
                     && attendanceKey(request.resource.data, attendanceId)

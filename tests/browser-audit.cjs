@@ -84,6 +84,24 @@ try{
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
     checks+=6;
   }
+  await page.evaluate(()=>{
+    const records=window.__fb.records,guardianEmail='mixed@example.invalid';
+    records['members/'+guardianEmail]={name:'Example',email:guardianEmail,active:true,archived:false,enabled:true,plan:'Family',paid:false};
+    records['billingProfiles/'+guardianEmail]={category:'adult',paid:false,revision:1,sequence:0};
+    records['children/c']={name:'Sample',rank:'Rank pending',status:'active',guardianEmail,guardianUid:'guardian',stripes:0,payerEmail:'',loginEmail:''};
+  });
+  await page.locator('#staff-family .family-toolbar button').click();
+  const link=page.locator('.family-child-editor[data-child-id="c"]');
+  await link.locator('summary').click();
+  await link.locator('[name="householdRate"]').fill('225');
+  assert.equal(await link.locator('form').evaluate(f=>f.checkValidity()),false);
+  assert.equal(await page.evaluate(()=>window.__fb.records['billingProfiles/mixed@example.invalid'].category),'adult');
+  await link.locator('[name="confirmAdultPayer"]').check();
+  await link.locator('button[type="submit"]').click();
+  await page.locator('.family-child-row[data-child-id="c"] .is-linked').waitFor();
+  assert.equal(await page.evaluate(()=>window.__fb.records['billingProfiles/mixed@example.invalid'].familyCents),22500);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2));
+  checks+=4;
   await page.goto('https://redroad.test/checkin.html');
   const picker=page.locator('#checkin-slot'),checkIn=page.locator('#checkin-confirm-button');
   await picker.waitFor();assert.equal(await checkIn.isDisabled(),true);

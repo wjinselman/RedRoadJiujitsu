@@ -28,7 +28,7 @@ export async function checkInChild(child){const user=requireParent(),slot=curren
  const attendanceId=slot.classDate+'_'+child.id+'_'+slot.classKey;
  return runTransaction(db,async tx=>{const ref=doc(db,'attendance',attendanceId),existing=await tx.get(ref);if(existing.exists())return false;tx.set(ref,{memberEmail:child.id,memberName:child.name,childId:child.id,className:slot.className,classDate:slot.classDate,checkedInAt:serverTimestamp(),checkedInBy:normalize(user.email),source:'guardian'});return true;});
 }
-export async function approveChild(child,{parentEmail,loginEmail,rank,stripes,status,familyCents,expectedRevision}){
+export async function approveChild(child,{parentEmail,loginEmail,rank,stripes,status,familyCents,expectedRevision,confirmAdultPayer=false}){
  const user=requireParent(),parent=normalize(parentEmail),login=normalize(loginEmail);if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parent))throw Error('Select an active Family Plan payer.');
  return runTransaction(db,async tx=>{const ref=doc(db,'children',child.id);const current=await tx.get(ref);if(!current.exists())throw Error('Child profile was removed. Refresh.');const live=current.data();
  if(live.updatedAt?.toMillis?.()!==child.updatedAt?.toMillis?.())throw Error('This child was changed in another session. Refresh before saving.');
@@ -36,7 +36,10 @@ export async function approveChild(child,{parentEmail,loginEmail,rank,stripes,st
  const account=await tx.get(doc(db,'members',parent)),billing=await tx.get(doc(db,'billingProfiles',parent));
  const payer=billing.data();
  const parentProfile=account.data();
- const canConvert=parentProfile?.plan==='Parent / Payer' && payer?.category==='kids';
+ const mixed=parentProfile?.plan==='Family' && payer?.category==='adult' && parent===normalize(live.guardianEmail) &&
+   !parentProfile.coachAccess && !parentProfile.paymentExempt && !live.payerEmail && status==='active';
+ if(mixed&&!confirmAdultPayer)throw Error('Confirm the switch from individual adult dues to the household total.');
+ const canConvert=mixed||(parentProfile?.plan==='Parent / Payer' && payer?.category==='kids');
  if(parentProfile?.active!==true||parentProfile?.enabled!==true||parentProfile?.archived!==false||(!canConvert&&payer?.category!=='family-payer'))throw Error('Save the active payer in the roster as Family Plan - Payer, then refresh Families.');
  if(needsBillingReview(parentProfile,payer))throw Error('Review this returning member in the roster before assigning children.');
  if(status==='paused'&&parent!==live.payerEmail)throw Error('Resume the child before changing the payer.');

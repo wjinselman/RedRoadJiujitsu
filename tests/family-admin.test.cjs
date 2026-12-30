@@ -4,15 +4,16 @@ const fs=require('node:fs');const path=require('node:path');const vm=require('no
 const {JSDOM}=require('jsdom');
 const source=fs.readFileSync(path.join(__dirname,'../family-admin.js'),'utf8');
 const tick=()=>new Promise(r=>setImmediate(r));
-async function setup({fail=false,role='owner',paused=false,additional=0}={}){
+async function setup({fail=false,role='owner',paused=false,additional=0,mixed=false}={}){
  const dom=new JSDOM('<a id="staff-family-link" href="#staff-family">Families</a><section id="staff-family"></section>',{url:'https://test.invalid/owner.html',runScripts:'outside-only'});
  const w=dom.window, calls=[];
  const children=[{id:'a',name:'Alex Sample',guardianEmail:' PARENT@example.invalid ',status:'active',rank:'White',stripes:0},{id:'b',name:'Blair Sample',guardianEmail:'parent@example.invalid',status:'active',rank:'Grey',stripes:1}];
  if(paused){children[0].status='paused';children[0].payerEmail='parent@example.invalid';}
  for(let i=0;i<additional;i++)children.push({...children[1],id:'c'+i,name:'Sibling '+i,payerEmail:'parent@example.invalid'});
  const members=[{id:'parent@example.invalid',name:'Parent Sample'},{id:'other@example.invalid',name:'Other Parent'}];
+ if(mixed)members[0].plan='Family';
  const auth={currentUser:{uid:'owner'}};
- const exports={auth,db:{},collection:(_,name)=>name,query:name=>name,limit:()=>{},startAfter:()=>{},getDocsFromServer:async name=>{if(fail)throw Error();return {docs:(name==='children'?children:name==='billingProfiles'?members.map(m=>({id:m.id,category:'family-payer',revision:1})):members.map(m=>({...m,active:true,enabled:true,archived:false}))).map(c=>({id:c.id,data:()=>c}))};},doc:(_,collection,id)=>({collection,id}),getDocFromServer:async ref=>{calls.push({waiver:ref.id});return {exists:()=>true,data:()=>({})};},approveChild:async(child,payload)=>{calls.push({id:child.id,payload});Object.assign(children.find(c=>c.id===child.id),payload,{payerEmail:payload.parentEmail});},attachWaiverPrint:(_,node)=>node.textContent='Test waiver'};
+ const exports={auth,db:{},collection:(_,name)=>name,query:name=>name,limit:()=>{},startAfter:()=>{},getDocsFromServer:async name=>{if(fail)throw Error();return {docs:(name==='children'?children:name==='billingProfiles'?members.map(m=>({id:m.id,category:mixed&&m.plan==='Family'?'adult':'family-payer',revision:1})):members.map(m=>({...m,active:true,enabled:true,archived:false}))).map(c=>({id:c.id,data:()=>c}))};},doc:(_,collection,id)=>({collection,id}),getDocFromServer:async ref=>{calls.push({waiver:ref.id});return {exists:()=>true,data:()=>({})};},approveChild:async(child,payload)=>{calls.push({id:child.id,payload});Object.assign(children.find(c=>c.id===child.id),payload,{payerEmail:payload.parentEmail});},attachWaiverPrint:(_,node)=>node.textContent='Test waiver'};
  const context=dom.getInternalVMContext();const mock=new vm.SyntheticModule(Object.keys(exports),function(){for(const [k,v]of Object.entries(exports))this.setExport(k,v);},{context});const module=new vm.SourceTextModule(source,{context});await module.link(()=>mock);await module.evaluate();await module.namespace.showFamilyAdmin({role});return {dom,w,d:w.document,api:module.namespace,calls,auth};
 }
 
@@ -53,5 +54,23 @@ test('Paused rank edits keep check-in paused and resuming requires a new capped 
     rate.value='280';assert.equal(form().checkValidity(),true);
     form().dispatchEvent(new e.w.Event('submit',{cancelable:true}));await tick();await tick();
     assert.equal(e.calls[1].payload.status,'active');assert.equal(e.calls[1].payload.familyCents,28000);
+  }finally{e.dom.window.close();}
+});
+
+test('Active unlinked siblings show staff the missing step without changing existing adult dues',async()=>{
+  const e=await setup({mixed:true});
+  try{
+    assert.equal(e.d.querySelectorAll('.family-link-status.is-linked').length,0);
+    assert.match(e.d.querySelector('.family-link-status').textContent,/Payer link needed/);
+    const form=e.d.querySelector('form[data-child-id="a"]');
+    assert.equal(form.elements.confirmAdultPayer.required,true);
+    form.elements.householdRate.value='225';
+    form.elements.householdRate.dispatchEvent(new e.w.Event('change',{bubbles:true}));
+    assert.equal(form.checkValidity(),false);assert.equal(e.calls.length,0);
+    form.elements.confirmAdultPayer.checked=true;
+    assert.equal(form.checkValidity(),true);
+    form.dispatchEvent(new e.w.Event('submit',{cancelable:true}));await tick();await tick();
+    assert.equal(e.calls.length,1);assert.equal(e.calls[0].payload.confirmAdultPayer,true);
+    assert.equal(e.calls[0].payload.familyCents,22500);
   }finally{e.dom.window.close();}
 });

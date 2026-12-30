@@ -378,14 +378,14 @@ test('My Family refreshes the Judo window without reloading profiles or enabling
     const child={name:'Example',plan:'Kids',stripes:0,rank:'White',guardianUid:user.uid,payerEmail:user.email};
     const x=await load(e,'family.js','export {refreshClassTimes};export async function start(u){session=u;await loadFamily();}',{
       user,records:{['members/'+user.email]:{enabled:true,active:true,archived:false}},
-      lists:{children:[{id:'a',...child,status:'active'},{id:'b',...child,status:'pending'}]}
+      lists:{children:[{id:'a',...child,status:'active'},{id:'b',...child,status:'pending'},{id:'c',...child,status:'active',payerEmail:''}]}
     });
     await x.api.start(user);
     const buttons=[...e.d.querySelectorAll('#children-list .child-card button.btn-red')];
-    assert.equal(buttons.length,2);assert.ok(buttons.every(b=>b.disabled));
+    assert.equal(buttons.length,3);assert.ok(buttons.every(b=>b.disabled));
     const before=x.calls.reads.length;
     time='2026-12-07T17:45:00-06:00';x.api.refreshClassTimes();
-    assert.match(buttons[0].textContent,/Judo/);assert.equal(buttons[0].disabled,false);assert.equal(buttons[1].disabled,true);
+    assert.match(buttons[0].textContent,/Judo/);assert.equal(buttons[0].disabled,false);assert.equal(buttons[1].disabled,true);assert.equal(buttons[2].disabled,true);
     time='2026-12-07T19:00:00-06:00';x.api.refreshClassTimes();
     assert.ok(buttons.every(b=>b.disabled));assert.equal(x.calls.reads.length,before);assert.equal(x.calls.writes.length,0);
   }finally{e.close();}

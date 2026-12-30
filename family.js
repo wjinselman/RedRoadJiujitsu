@@ -12,7 +12,7 @@ setInterval(refreshClassTimes,30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshClassTimes();});
 async function loadFamily(){if(!session)return;const epoch=generation;$('#refresh-family').disabled=true;$('#family-gate').textContent='Loading family profiles…';
  try{let children;const link=await childLogin(session.email);if(!valid(epoch))return;childOnly=!!link;if(link){const snap=await getDocFromServer(doc(db,'children',link.childId));children=snap.exists()?[{...snap.data(),id:snap.id}]:[];}else children=await myChildren(session);if(!valid(epoch))return;$('#add-child').hidden=childOnly;$('#family-intro').textContent=childOnly?'Your own rank and attendance. Check in during Kids BJJ or Judo.':'Your linked children. Check-in is available while your membership is active.';refreshChecks.clear();$('#children-list').replaceChildren();
- for(const child of children){const card=make('article','');card.className='child-card';card.append(make('h3',child.name),make('p',`${child.plan} · ${child.rank} · ${child.stripes} stripes`),make('p',child.status==='active'?(child.familyActive===false?'Family membership inactive — contact staff.':'Parent linked · Approved for check-in.'):child.status==='pending'?'Waiver saved · Waiting for staff to confirm family coverage.':'Profile paused. Contact staff before training.'));
+ for(const child of children){const card=make('article','');card.className='child-card';card.append(make('h3',child.name),make('p',`${child.plan} · ${child.rank} · ${child.stripes} stripes`),make('p',child.status==='active'?(!child.payerEmail?'Ask staff to link the family payer before check-in.':child.familyActive===false?'Family membership inactive — contact staff.':'Parent linked · Approved for check-in.'):child.status==='pending'?'Waiver saved · Waiting for staff to confirm family coverage.':'Profile paused. Contact staff before training.'));
  if(child.loginEmail&&!childOnly)card.append(make('p',`Own-phone login approved: ${child.loginEmail}. Use Set Up Account with that email; no second enrollment is needed.`));
  const actions=make('div','');actions.className='family-actions';const status=make('p','');status.className='child-actions-status';status.setAttribute('role','status');
  const check=make('button',''),hours=make('p','');
@@ -22,7 +22,7 @@ async function loadFamily(){if(!session)return;const epoch=generation;$('#refres
    const slot=currentClass({plan:'Kids'}),key=slot?slot.classDate+'_'+slot.classKey:'';
    if(done&&done!==key){done='';status.textContent='';}
    check.textContent=done?'Checked In':'Check In — '+(slot?.className||'Kids Class');
-   check.disabled=checking||!!done||child.status!=='active'||child.familyActive===false||!slot;
+   check.disabled=checking||!!done||child.status!=='active'||!child.payerEmail||child.familyActive===false||!slot;
    hours.textContent=checkInNotice({plan:'Kids'});
  };
  refreshChecks.add(refresh);refresh();

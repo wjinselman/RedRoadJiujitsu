@@ -240,3 +240,25 @@ test('current error reporter sends a verified summary accepted by checked-in rul
    assert.ok(record);assert.equal('message' in record.data,false);await assertSucceeds(setDoc(record.ref,record.data));
  }finally{page.window.close();}
 });
+
+test('Mixed household link requires staff confirmation and preserves earlier adult payment',async()=>{
+ const parent='mixqa',email=parent+'@test.invalid',staff=await shippedPayments(email);
+ const guardian=await shippedPayments('mixhelper@test.invalid',parent),db=auth('owner');
+ const before=await staff.save(staff.member,'owner','2026-12-03');
+ await updateDoc(doc(db,'members',email),{plan:'Family',updatedAt:serverTimestamp()});
+ const family=await guardian.app('family-store.js'),admin=await staff.app('family-store.js');
+ await family.saveChildAndWaiver({name:'Test Child',dob:'2017-05-01',guardianUid:parent,loginEmail:''},
+   waiver(parent,email,{receiptId:'mixed',participantName:'Test Child',dob:'2017-05-01',minor:true,guardianName:'Parent',electronicSignature:'Parent',relationship:'Parent'}));
+ const pending=(await family.myChildren())[0];
+ await env.withSecurityRulesDisabled(c=>updateDoc(doc(c.firestore(),'children',pending.id),{status:'active',payerEmail:''}));
+ const kid=(await family.myChildren())[0],choice={parentEmail:email,loginEmail:'',rank:'Rank pending',stripes:0,status:'active',expectedRevision:before.profile.revision,familyCents:22500};
+ await assert.rejects(admin.approveChild(kid,choice),/individual adult/);
+ const profile=async()=> (await getDoc(doc(db,'billingProfiles',email))).data();
+ assert.equal((await profile()).category,'adult');assert.equal((await family.myChildren())[0].payerEmail,'');
+ await admin.approveChild(kid,{...choice,confirmAdultPayer:true});
+ const p=await profile();
+ assert.equal(p.category,'family-payer');assert.equal(p.familyCents,22500);assert.equal(p.paidOn,'2026-12-03');
+ assert.equal(p.sequence,1);assert.equal((await family.myChildren())[0].payerEmail,email);
+ const rows=(await staff.store.paymentsForMonth('2026-12')).filter(r=>r.payerEmail===email);
+ assert.equal(rows.length,1);assert.equal(rows[0].amountCents,13500);
+});

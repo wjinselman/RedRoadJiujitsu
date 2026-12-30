@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { currentClass, checkInNotice } = require('../class-schedule.js');
+const { currentClass, checkInNotice, classOptions } = require('../class-schedule.js');
 
 const kids = { plan: 'Kids' };
 const family = { plan: 'Family', selectedProgram: 'kids' };
@@ -24,7 +24,7 @@ for (const [month, offset] of [['07', '-05:00'], ['12', '-06:00']]) {
         const times = record === adult ? ['18:44','18:45','19:59','20:00'] : ['17:44','17:45','18:59','19:00'];
         for (const [index, time] of times.entries()) {
           const open = scheduled && (index === 1 || index === 2);
-          const slot = currentClass(record, at(day, time));
+          const slot = classOptions(record, at(day,time)).find(s=>s.className===name)||null;
           const label = [day, name, time].join(' ');
           if (!open) assert.equal(slot, null, label);
           else {
@@ -38,6 +38,19 @@ for (const [month, offset] of [['07', '-05:00'], ['12', '-06:00']]) {
 }
 test('Closed Kids notices agree with the posted days', () => {
   for (const record of [kids, family, null]) {
-    assert.match(checkInNotice(record, new Date('2026-12-21T18:00:00-06:00')), /Wednesday and Friday/);
+    assert.match(checkInNotice(record, new Date('2026-12-22T18:00:00-06:00')), /Wednesday and Friday/);
+  }
+});
+
+test('Only included classes are offered and no overlap is silently resolved',()=>{
+  for(const day of ['07','08','10']){
+    const at=new Date('2026-12-'+day+'T18:50:00-06:00'),tuesday=day==='08';
+    for(const record of [adult,{plan:'First Responder'},{plan:'Family',selectedProgram:'adult'}]){
+      assert.deepEqual(classOptions(record,at).map(x=>x.classKey),tuesday?['womens-no-gi','adult-no-gi']:['judo','adult-jiu-jitsu']);
+      assert.equal(currentClass(record,at),null);
+      assert.equal(currentClass({...record,selectedClass:'kids-no-gi'},at),null);
+    }
+    for(const record of [kids,family,judo])assert.deepEqual(classOptions(record,at).map(x=>x.className),tuesday?[]:['Judo']);
+    assert.deepEqual(classOptions({plan:'Parent / Payer'},at),[]);
   }
 });

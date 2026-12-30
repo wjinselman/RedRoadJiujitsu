@@ -1,4 +1,4 @@
-import {currentClass,checkInNotice} from './class-schedule.js?v=schedule-20261220';
+import {currentClass,checkInNotice} from './class-schedule.js?v=rr-20261230';
 
 // Each child keeps their own attendance entry. A partial failure never marks
 // their siblings as failed or records the parent in a Kids class.
@@ -25,7 +25,7 @@ export function mountFamilyCheckIn(host,{user,children,isCurrent,saveChild,now=(
   }
   selectAll.disabled=!rows.some(row=>!row.input.disabled);
   submit.disabled=busy||!valid||!slot||!rows.some(row=>row.input.checked&&!row.input.disabled);
-  submit.textContent=busy?'Checking In…':!slot?'Kids Check-In Closed':'Check In Selected Children';
+  submit.textContent=busy?'Checking In…':!slot?'Class Check-In Closed':'Check In Selected Children · '+slot.className;
  }
  rows.forEach(row=>row.input.addEventListener('change',refresh));
  selectAll.onclick=()=>{refresh();rows.forEach(row=>{if(!row.input.disabled)row.input.checked=true;});refresh();};
@@ -35,7 +35,7 @@ export function mountFamilyCheckIn(host,{user,children,isCurrent,saveChild,now=(
   const key=lastKey;busy=true;refresh();const results=[];
   try{for(const row of selected){
    if(!isCurrent())return;
-   if(slotKey(currentClass({plan:'Kids'},now()))!==key){results.push('Kids check-in has closed. Remaining children were not checked in.');break;}
+   if(slotKey(currentClass({plan:'Kids'},now()))!==key){results.push('Class check-in has closed. Remaining children were not checked in.');break;}
    try{const created=await saveChild(row.child);if(!isCurrent())return;row.confirmed=key;row.input.checked=false;row.status.textContent=created?'Checked in':'Already checked in';results.push(row.child.name+': '+(created?'checked in.':'already checked in.'));}
    catch(_){if(!isCurrent())return;row.status.textContent='Not confirmed — try again';results.push(row.child.name+': check-in could not be confirmed. Retry or ask staff to check family approval and coverage.');}
   }}finally{busy=false;if(isCurrent()){refresh();summary.textContent=results.join(' ');}}

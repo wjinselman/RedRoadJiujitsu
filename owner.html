@@ -1,5 +1,5 @@
 <!DOCTYPE html><html lang="en" class="portal-document rr-scroll-document"><head>
-<script src="diagnostics.js?v=68"></script>
+<script src="diagnostics.js?v=rr-20261230"></script>
 
 <meta charset="utf-8">
 
@@ -469,9 +469,15 @@
 
 <label for="owner-billing-category">Billing category</label><select id="owner-billing-category" name="billingCategory" required><option value="adult">Adult — $135</option></select>
 
-<div data-family-payer hidden><label for="owner-family-payer">Family payer</label><select id="owner-family-payer" name="familyPayer"><option value="">Select the family payer</option></select></div>
+<div data-family-rate hidden>
+          <label for="owner-family-rate">Confirmed household dues ($ per month)</label>
+          <input id="owner-family-rate" name="familyRate" inputmode="decimal" type="number" min="0.01" max="300" step="0.01" placeholder="Set when approving children">
+          <small class="field-help">Up to $300. For a new non-training parent, leave blank until approval in Families.</small>
+        </div>
+        <label hidden><input name="confirmBillingReview" type="checkbox">Returning email. I reviewed the previous account and want to start fresh with its receipts preserved.</label>
+        <div data-family-payer hidden><label for="owner-family-payer">Family payer</label><select id="owner-family-payer" name="familyPayer"><option value="">Select the family payer</option></select></div>
 
-<div class="billing-paid-on"><label for="owner-paid-on">Paid on date</label><input id="owner-paid-on" name="paidOn" type="date"><small class="field-help">Paid status stays manual unless you enter a date. A dated payment covers that calendar month and becomes unpaid after month-end.</small></div>
+<div class="billing-paid-on"><label for="owner-paid-on">Paid on date</label><input id="owner-paid-on" name="paidOn" type="date"><small class="field-help">Entering a date checks Paid and records that month. Leave the date blank for manual status.</small></div>
 
 <p class="portal-hint" data-billing-help>Billing is separate from class assignment. Save the family payer first, then link covered members.</p></fieldset><div class="owner-checks">
 
@@ -623,9 +629,15 @@
 
 <label for="edit-member-billing-category">Billing category</label><select id="edit-member-billing-category" name="billingCategory" required><option value="adult">Adult — $135</option></select>
 
-<div data-family-payer hidden><label for="edit-member-family-payer">Family payer</label><select id="edit-member-family-payer" name="familyPayer"><option value="">Select the family payer</option></select></div>
+<div data-family-rate hidden>
+          <label for="edit-member-family-rate">Confirmed household dues ($ per month)</label>
+          <input id="edit-member-family-rate" name="familyRate" inputmode="decimal" type="number" min="0.01" max="300" step="0.01" placeholder="Set when approving children">
+          <small class="field-help">Up to $300. For a new non-training parent, leave blank until approval in Families.</small>
+        </div>
+        <label hidden><input name="confirmBillingReview" type="checkbox">Returning email. I reviewed the previous account and want to start fresh with its receipts preserved.</label>
+        <div data-family-payer hidden><label for="edit-member-family-payer">Family payer</label><select id="edit-member-family-payer" name="familyPayer"><option value="">Select the family payer</option></select></div>
 
-<div class="billing-paid-on"><label for="edit-member-paid-on">Paid on date</label><input id="edit-member-paid-on" name="paidOn" type="date"><small class="field-help">Paid status stays manual unless you enter a date. A dated payment covers that calendar month and becomes unpaid after month-end.</small></div>
+<div class="billing-paid-on"><label for="edit-member-paid-on">Paid on date</label><input id="edit-member-paid-on" name="paidOn" type="date"><small class="field-help">Entering a date checks Paid and records that month. Leave the date blank for manual status.</small></div>
 
 <p class="portal-hint" data-billing-help>Billing is separate from class assignment. Save the family payer first, then link covered members.</p></fieldset><div class="owner-checks">
 
@@ -929,7 +941,7 @@
 
 </main>
 
-<script src="portal.js?v=family-20261221" type="module">
+<script src="portal.js?v=rr-20261230" type="module">
 
 </script>
 
@@ -946,9 +958,12 @@
   <form id="paid-date-form">
     <label for="paid-date-value">Paid on date</label>
     <input id="paid-date-value" name="paidOn" type="date" required aria-describedby="paid-date-help paid-date-coverage">
-    <p id="paid-date-help">Select the day payment was received. Saving marks Paid for that calendar month; it becomes Past Due after month-end.</p>
+    <p id="paid-date-help">Select the day payment was received. A receipt covers its calendar month.</p>
     <p id="paid-date-coverage" aria-live="polite"></p>
-    <p id="paid-date-recording">Uses the same payment recording as Edit. Saving a different paid date adds a payment to the monthly report.</p>
+    <div id="paid-date-review" hidden>
+        <label for="paid-date-action">Payment already on file</label>
+        <select id="paid-date-action" name="paymentAction" style="width:100%;max-width:100%;padding:10px;font-size:16px"></select>
+      </div>
     <p id="paid-date-message" role="status" aria-live="polite"></p>
     <div class="paid-date-actions">
       <button class="btn btn-dark" id="paid-date-cancel" type="button">Cancel</button>

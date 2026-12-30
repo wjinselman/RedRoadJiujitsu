@@ -1,9 +1,8 @@
-import {previousMonth,summarizeExpected,renderReport} from './billing-report.js?v=judo80-20261021';
-import {BILLING_CATEGORIES,money,gymDate,defaultCategory,exempt,summarizePayments,status,familyPayerChoices,familyPayerProfile} from './billing-model.js?v=family-billing-20261221';
+import {previousMonth,summarizeExpected,renderReport} from './billing-report.js?v=rr-20261230';
+import {BILLING_CATEGORIES,money,needsBillingReview,monthlyCents,gymDate,defaultCategory,exempt,summarizePayments,status,familyPayerChoices,familyPayerProfile} from './billing-model.js?v=rr-20261230';
 
-import {profiles,billingMembers,billingReady,memberBilling,paymentsForMonth,loadBillingProfiles} from './billing-store.js?v=family-billing-20261221';
+import {profiles,billingMembers,billingReady,memberBilling,paymentsForMonth,loadBillingProfiles} from './billing-store.js?v=rr-20261230';
 
-import {db,collection,query,limit,startAfter,getDocsFromServer} from './firebase-client.js?v=54-member-nav';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -11,11 +10,16 @@ let reportVersion=0,printMarkup='';
 
 export function fillBillingForm(form,member,roster){
 
-  const profile=profiles.get(member.email),category=profile?.category||(member.plan==='Parent / Payer'?'family-payer':defaultCategory(member));
+  const saved=profiles.get(member.email),review=needsBillingReview(member,saved);
+  const profile=review?null:saved,category=profile?.category||defaultCategory(member);
+  const paid=form.elements.paid,date=form.elements.paidOn;
+  const state={saved,review,member,category,touched:false};
+  form._billingState=state;
+  const touch=()=>{state.touched=true;};
 
   const select=form.elements.billingCategory,payer=form.elements.familyPayer;
 
-  select.innerHTML=Object.entries(BILLING_CATEGORIES).map(([key,value])=>`<option value="${key}">${escape(value.label)} — ${money(value.cents)}</option>`).join('');
+  select.innerHTML=Object.entries(BILLING_CATEGORIES).map(([key,value])=>`<option value="${key}">${escape(value.label)} — ${key==='family-payer'?'up to ':''}${money(value.cents)}</option>`).join('');
 
   select.value=category;
 
@@ -25,14 +29,25 @@ export function fillBillingForm(form,member,roster){
 
   payer.value=profile?.payerEmail||'';
 
-  form.elements.paid.checked=memberBilling(member).current;
-  form.elements.paidOn.value=profile?.paidOn||'';
+  paid.checked=!review&&memberBilling(member).current;
+  date.value=profile?.manualStatusOnly?'':profile?.paidOn||'';
+  const familyRate=form.elements.familyRate;
+    familyRate.value=profile?.category==='family-payer' && profile.familyCents!==0
+    ? (monthlyCents('family-payer',profile)/100).toFixed(2):'';
+  const confirmReview=form.elements.confirmBillingReview;
+  confirmReview.checked=false;
+  confirmReview.closest('label').hidden=!review;
+  confirmReview.required=review;
+  if(review){paid.checked=false;date.value='';}
 
   const hint=form.querySelector('[data-billing-help]');
 
   const update=()=>{
 
     const covered=select.value==='family-covered';
+    familyRate.closest('[data-family-rate]').hidden=select.value!=='family-payer';
+    familyRate.disabled=select.value!=='family-payer';
+    familyRate.required=select.value==='family-payer' && (form.elements.plan.value!=='Parent / Payer'||(profile?.category==='family-payer'&&profile.familyCents!==0));
 
     payer.closest('[data-family-payer]').hidden=!covered;
     form.elements.paidOn.closest('.billing-paid-on').hidden=covered;
@@ -43,6 +58,9 @@ export function fillBillingForm(form,member,roster){
 
     const isExempt=form.elements.coachAccess.checked||form.elements.paymentExempt.checked;
 
+    if(select.value==='family-payer'&&!familyRate.value){
+      paid.disabled=true;date.disabled=true;
+    }else date.disabled=!billingReady||covered;
     if(covered){
 
       const p=familyPayerProfile(directory.find(person=>person.email===payer.value),profiles.get(payer.value));
@@ -53,13 +71,15 @@ export function fillBillingForm(form,member,roster){
 
       hint.textContent=!choices.length?'First save an active member as Family Plan - Payer in the roster.':'Covered by the selected family payer. $0 is added for this member. '+(state.paidThrough?'Paid through '+state.paidThrough+'; next due '+state.nextDue+'.':'Payment dates come from the payer.');
 
+    }else if(select.value==='family-payer'&&!familyRate.value){
+      hint.textContent='Confirm the total here, or save a new non-training parent without dues and confirm in Families.';
     }else{
 
       const state=memberBilling(member);
 
       hint.textContent=!billingReady?'Billing unavailable. Refresh the roster before changing payments.':isExempt?'Dues exempt: no payment will be recorded.':
 
-        `${money(BILLING_CATEGORIES[select.value].cents)} per month. Paid / Unpaid is a manual status. Enter a Paid on date to cover that calendar month; status becomes Past Due after month-end. `+
+        `${money(monthlyCents(select.value,{familyCents:familyRate.value?Math.round(Number(familyRate.value)*100):undefined}))} per month. Paid / Unpaid is a manual status. Enter a Paid on date to cover that calendar month; status becomes Past Due after month-end. `+
 
         (state.paidThrough?`Currently paid through ${state.paidThrough}.`:state.current?'No paid date is set; the Paid status stays manual.':'No paid date is set.');
 
@@ -69,17 +89,22 @@ export function fillBillingForm(form,member,roster){
 
   // Replace form-specific handlers each time Edit opens; never stack listeners.
 
-  select.onchange=()=>{if(select.value!=='family-covered')form.elements.paid.checked=false;update();};
+  select.onchange=()=>{touch();paid.checked=false;date.value='';update();};
 
-  payer.onchange=update;
+  payer.onchange=()=>{touch();update();};
 
-  form.elements.paidOn.onchange=update;
+  date.oninput=date.onchange=()=>{touch();if(date.value)paid.checked=true;update();};
+  paid.onchange=()=>{touch();if(!paid.checked)date.value='';update();};
+  familyRate.oninput=()=>{update();};
 
-  form.elements.coachAccess.onchange=update;
+  form.elements.coachAccess.onchange=()=>{touch();update();};
 
-  form.elements.paymentExempt.onchange=update;
+  form.elements.paymentExempt.onchange=()=>{touch();update();};
 
-  if(!member.email)form.elements.plan.onchange=()=>{select.value=form.elements.plan.value==='Parent / Payer'?'family-payer':defaultCategory({plan:form.elements.plan.value});update();};
+  form.elements.plan.onchange=()=>{
+    if(!member.email)select.value=defaultCategory({plan:form.elements.plan.value});
+    update();
+  };
 
   update();
 
@@ -89,7 +114,26 @@ export function billingIntent(form){
 
   if(!billingReady)throw Error('Billing unavailable. Publish the billing rules and refresh the roster before saving.');
 
-  return {category:form.elements.billingCategory.value,payerEmail:form.elements.familyPayer.value,wantsPaid:form.elements.paid.checked,paidOn:form.elements.paidOn.value};
+  const {saved,member,review,touched}=form._billingState;
+  const fields=form.elements,category=fields.billingCategory.value;
+  const email=(member.email||fields.email.value).trim().toLowerCase();
+  const prior=member.email?saved:profiles.get(email);
+  const reviewed=review?fields.confirmBillingReview.checked:!member.email&&!!prior;
+  if(review&&!reviewed)throw Error('Review prior billing before saving this member.');
+  if(!member.email && prior && !window.confirm('This email has prior billing history. Start a new enrollment without reusing coverage? Receipts stay on file.'))throw Error('Review this email before adding the member.');
+  const plan=fields.plan.value;
+  if(!category.startsWith('family-') && !fields.coachAccess.checked && !fields.paymentExempt.checked &&
+     defaultCategory({plan})!==category && (!member.email||member.plan!==plan||touched) &&
+     !window.confirm('The program and billing rate differ. Keep '+plan+' at '+BILLING_CATEGORIES[category].label+' pricing?'))throw Error('Review the class program and billing category.');
+  const familyCents=category==='family-payer'?Math.round(Number(fields.familyRate.value)*100):undefined;
+  if(category==='family-payer' && !familyCents && (plan!=='Parent / Payer'||(prior?.category==='family-payer'&&prior.familyCents!==0&&!reviewed)))throw Error('Confirm household dues up to $300.');
+  const keepBilling=!!member.email&&!!prior&&!review&&!touched;
+  const wantsPaid=keepBilling?prior.paid:fields.paid.checked;
+  const paidOn=keepBilling||category==='family-covered'?'':fields.paidOn.value;
+  if(paidOn&&paidOn.slice(0,7)!==gymDate().slice(0,7)&&
+    !window.confirm('This payment covers '+paidOn.slice(0,7)+'. It will not pay the current month. Continue?'))throw Error('Check the payment date.');
+  if(paidOn&&!wantsPaid&&category!=='family-covered')throw Error('Check Paid before saving the date.');
+  return {category,payerEmail:fields.familyPayer.value,wantsPaid,paidOn,familyCents,reviewed,keepBilling,expectedRevision:prior?.revision||0};
 
 }
 
@@ -113,16 +157,7 @@ export function invalidateReport(){
 
 }
 
-async function expectedDues(){
-  let cursor;const members=[];
-  for(;;){
-    const page=await getDocsFromServer(query(collection(db,'members'),...(cursor?[startAfter(cursor)]:[]),limit(250)));
-    page.docs.forEach(s=>members.push({...s.data(),email:s.id}));
-    if(page.docs.length<250)break;cursor=page.docs.at(-1);
-  }
-  return summarizeExpected(members,profiles);
-}
-export function setupBillingReport(canManage){
+export function setupBillingReport(canManage,onStatusChange=()=>{}){
   const panel=document.querySelector('#staff-billing');if(!panel)return;
   panel.hidden=!canManage;document.querySelector('#staff-billing-link').hidden=!canManage;invalidateReport();
   const month=document.querySelector('#billing-month');month.value=gymDate().slice(0,7);
@@ -135,9 +170,14 @@ export function setupBillingReport(canManage){
     button.disabled=true;message.textContent='Loading dues and manually recorded payments…';
     try{
       const previous=previousMonth(selected);
-      await loadBillingProfiles();
+      const loading=loadBillingProfiles();
+    onStatusChange();
+    const snapshot=await loading;
+    if(!snapshot)throw Error('Roster changed. Reload the report.');
+    onStatusChange(snapshot);
       if(version!==reportVersion)return;
-      const [rows,previousRows,expected]=await Promise.all([paymentsForMonth(selected),paymentsForMonth(previous),expectedDues()]);
+      const expected=summarizeExpected([...snapshot.members.values()],snapshot.profiles);
+    const [rows,previousRows]=await Promise.all([paymentsForMonth(selected),paymentsForMonth(previous)]);
       if(version!==reportVersion)return;
       rows.sort((a,b)=>a.paidOn.localeCompare(b.paidOn)||a.payerName.localeCompare(b.payerName));
       const data={selected,previous,rows,previousRows,expected,today};
@@ -146,7 +186,7 @@ export function setupBillingReport(canManage){
       message.textContent='Report ready. Expected dues are shown first.';
       document.querySelector('#billing-print').disabled=false;
     }catch(error){ window.RRDiagnostics?.report(error,'billing-load');if(version===reportVersion)message.textContent='Report could not load. '+(error.message||'Try again.');}
-    finally{button.disabled=false;}
+    finally{button.disabled=false;if(version===reportVersion)onStatusChange();}
   };
   document.querySelector('#billing-print').onclick=()=>{
     if(!printMarkup)return;

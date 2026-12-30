@@ -1,4 +1,4 @@
-import {currentClass,checkInNotice} from './class-schedule.js?v=schedule-20261220';
+import {currentClass,checkInNotice} from './class-schedule.js?v=rr-20261230';
 import { listenAsync } from './ui-utils.js?v=54-member-nav';
 import { FEATURES } from './launch-config.js';
 import {

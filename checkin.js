@@ -1,8 +1,8 @@
-import {childLogin,myChildren,checkInChild} from './family-store.js?v=schedule-20261220';
-import {mountFamilyCheckIn} from './family-checkin.js?v=schedule-20261220';
-import { monthInfo, fetchMonth, renderMonth } from './attendance-month.js?v=54-member-nav';
+import {childLogin,myChildren,checkInChild} from './family-store.js?v=rr-20261230';
+import {mountFamilyCheckIn} from './family-checkin.js?v=rr-20261230';
+import { monthInfo, fetchMonth, renderMonth } from './attendance-month.js?v=rr-20261230';
 import { listenAsync } from './ui-utils.js?v=54-member-nav';
-import { currentClass, CLASS_HOURS, checkInNotice } from './class-schedule.js?v=schedule-20261220';
+import { currentClass, classOptions, CLASS_HOURS, checkInNotice } from './class-schedule.js?v=rr-20261230';
 import { firebaseConfigured, auth, db, signOut, signInWithEmailAndPassword, sendEmailVerification, onAuthStateChanged, doc, getDoc, getDocFromServer, deleteDoc, setDoc, serverTimestamp } from './firebase-client.js?v=54-member-nav';
 const $ = selector => document.querySelector(selector);
 const emailKey = value => String(value || '').trim().toLowerCase();
@@ -45,6 +45,17 @@ function showHours() {
 function flash(target, text, tone = 'ok') { target.textContent = text; target.dataset.tone = tone; target.hidden = false; }
 function refreshClass() {
   familyCheckIn?.refresh();
+  const choice=$('#checkin-slot');
+  if(choice && !pending){
+    const slots=member?classOptions(member):[];
+    const keys=slots.map(s=>s.classDate+s.classKey).join(',');
+    if(choice.dataset.slots!==keys){
+      choice.dataset.slots=keys;
+      choice.replaceChildren(new Option('Select a class',''),...slots.map(s=>new Option(s.className,s.classKey)));
+      if(member)member.selectedClass='';
+    }
+    $('#checkin-slot-choice').hidden=slots.length<2;
+  }
   showHours();
   const resetButton = $('#checkin-reset-test');
   resetButton.hidden = !member?.developerTest;
@@ -62,7 +73,7 @@ function refreshClass() {
   }
   const button = $('#checkin-confirm-button');
   button.disabled = !slot || completed === key;
-  button.textContent = !slot ? 'Check-In Closed' : completed === key ? 'Checked In' : 'Check In — ' + slot.className;
+  button.textContent = !slot ? (classOptions(member).length>1?'Choose a class':'Check-In Closed') : completed === key ? 'Checked In' : 'Check In — ' + slot.className;
   $('#checkin-class-name').textContent = checkInNotice(member);
 }
 async function openCheckIn(user) {
@@ -123,6 +134,8 @@ async function openCheckIn(user) {
   }
   if (attempt !== generation || auth.currentUser?.uid !== user.uid) return;
   member = record;
+  member.selectedClass='';
+  if($('#checkin-slot'))delete $('#checkin-slot').dataset.slots;
   const chooser = $('#checkin-program-choice');
   const familyAdult=familyChildren.length>0&&String(record.plan||'').toLowerCase().includes('family');
   chooser.hidden = familyAdult || !(record.developerTest || String(record.plan || '').toLowerCase().includes('family'));
@@ -205,6 +218,7 @@ async function confirmCheckIn() {
   if (!member || pending || emailKey(user?.email) !== member.email) return;
   let slot = currentClass(member);
   if (!slot) { refreshClass(); return flash($('#checkin-message'), 'Check-in is only available during your class. ' + CLASS_HOURS, 'error'); }
+  const requestedKey=slot.classDate+'_'+slot.classKey;
   pending = true;
   const button = $('#checkin-confirm-button');
   button.disabled = true; button.textContent = 'Checking In…';
@@ -222,6 +236,7 @@ async function confirmCheckIn() {
       return;
     }
     slot = currentClass(record);
+    if(slot && requestedKey!==slot.classDate+'_'+slot.classKey)return flash($('#checkin-message'),'Class times changed. Review your class and try again.','error');
     if (!slot) return flash($('#checkin-message'), 'Check-in is only available during your class. ' + CLASS_HOURS, 'error');
     attendanceRef = doc(db, 'attendance', slot.classDate + '_' + record.email + '_' + slot.classKey);
     saving = true;
@@ -355,7 +370,10 @@ else {
       flash($('#checkin-login-message'), message, 'error');
     } finally { signingIn = false; button.disabled = false; button.textContent = 'Sign In'; $('#checkin-password').value = ''; }
   });
-  $('#checkin-program').addEventListener('change', () => { if (member) { member.selectedProgram = $('#checkin-program').value; refreshClass(); } });
+  $('#checkin-slot')?.addEventListener('change',event=>{
+  if(member&&!pending){member.selectedClass=event.target.value;$('#checkin-message').hidden=true;refreshClass();}
+});
+$('#checkin-program').addEventListener('change', () => { if (member) { member.selectedProgram = $('#checkin-program').value; refreshClass(); } });
   $('#checkin-confirm-button').addEventListener('click', confirmCheckIn);
   onAuthStateChanged(auth, user => { if (signingIn) return; openCheckIn(user).catch(() => flash($('#checkin-login-message'), 'Check-in access could not be loaded. Refresh or ask a coach.', 'error')); });
   setInterval(refreshClass, 15000);

@@ -1,21 +1,22 @@
 import { createEmailVerification } from './email-verification.js?v=67';
 import {enrollmentFlow} from './enrollment-flow.js?v=judo80-20261021';
-import {showFamilyAdmin} from './family-admin.js?v=family-20261221';
-import {childLogin,myChildren} from './family-store.js?v=schedule-20261220';
+import {showFamilyAdmin} from './family-admin.js?v=rr-20261230';
+import {childLogin,myChildren} from './family-store.js?v=rr-20261230';
 import {showWeeklyEditor} from './weekly-updates.js?v=56';
 import {PENDING_RANK, rankMetadata, assignRank} from './rank-model.js?v=54-member-nav';
 import {loadTopAttendance,clearTopAttendance} from './top-attendance.js?v=54-member-nav';
-import {toggleMemberPaid} from './quick-paid.js?v=family-billing-20261221';
-import {saveMemberPaidDate,createPaidDatePicker} from './paid-date.js?v=family-billing-20261221';
+import {toggleMemberPaid} from './quick-paid.js?v=rr-20261230';
+import {saveMemberPaidDate,createPaidDatePicker} from './paid-date.js?v=rr-20261230';
 let quickPaymentBusy = false;
 let ownerBillingLoading = false;
 import {setupEmailInvitation,isAccountSetupOpen} from './email-setup.js?v=judo80-20261021';
-import {activePaymentAlerts} from './admin-alerts.js?v=judo80-20261021';
-import {gymDate} from './billing-model.js?v=family-billing-20261221';
+import {activePaymentAlerts} from './admin-alerts.js?v=rr-20261230';
+import {monthInfo,fetchMonth,shiftMonth} from './attendance-month.js?v=rr-20261230';
+import {gymDate} from './billing-model.js?v=rr-20261230';
 
-import {profiles,billingReady,loadBillingProfiles,loadMyBilling,memberBilling,saveWithBilling,ensureNoCoveredMembers} from './billing-store.js?v=family-billing-20261221';
+import {profiles,billingReady,loadBillingProfiles,loadMyBilling,memberBilling,saveWithBilling,ensureNoCoveredMembers} from './billing-store.js?v=rr-20261230';
 
-import {fillBillingForm,billingIntent,billingText,setupBillingReport,invalidateReport} from './billing-ui.js?v=family-billing-20261221';
+import {fillBillingForm,billingIntent,billingText,setupBillingReport,invalidateReport} from './billing-ui.js?v=rr-20261230';
 
 import { listenAsync, localDate } from './ui-utils.js?v=54-member-nav';
 
@@ -161,7 +162,7 @@ let currentMember = null;
 
 let memberAttendance = [];
 
-let memberAttendanceMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+let memberAttendanceMonth=monthInfo(),attendanceRequest=0;
 
 let kioskModeEnabled = FEATURES.kioskAttendance === true;
 
@@ -652,32 +653,30 @@ async function loadWaiverRecord(email) {
 
 
 async function loadMemberAttendance(email) {
-  const session = sessionGeneration;
-
-  const list = $('#member-attendance-list');
-
-  if (!list) return;
-
-  const snap = await getDocs(query(
-
-    collection(db, 'attendance'),
-
-    where('memberEmail', '==', normalizedEmail(email)),
-
-    limit(250)
-
-  ));
-
-  if(session !== sessionGeneration)return;
-  memberAttendance = snap.docs.map(item => ({ id: item.id, ...item.data() }))
-
-    .sort((a, b) => (b.checkedInAt?.toMillis?.() || 0) - (a.checkedInAt?.toMillis?.() || 0));
-
-  renderMemberAttendanceMonth();
-
+  const session=sessionGeneration,request=++attendanceRequest,month=memberAttendanceMonth;
+  const list=$('#member-attendance-list');
+  if(!list)return;
+  list.textContent='Loading attendance…';
+  $('#member-attendance-month').textContent=month.label;
+  $('#member-attendance-count').textContent='—';
+  $('#attendance-next-month').disabled=month.key>=monthInfo().key;
+  try{
+    const rows=await fetchMonth(normalizedEmail(email),month);
+    if(session!==sessionGeneration||request!==attendanceRequest)return;
+    memberAttendance=rows.sort((a,b)=>b.classDate.localeCompare(a.classDate)||(b.checkedInAt?.toMillis?.()||0)-(a.checkedInAt?.toMillis?.()||0));
+    renderMemberAttendanceMonth();
+  }catch(_){
+    if(session===sessionGeneration&&request===attendanceRequest)list.textContent='Could not load this month. Please try again.';
+  }
 }
 
-
+function changeAttendanceMonth(offset){
+  if(!currentMember)return;
+  const next=shiftMonth(memberAttendanceMonth,offset);
+  if(next.key>monthInfo().key)return;
+  memberAttendanceMonth=next;
+  void loadMemberAttendance(currentMember.email);
+}
 
 function renderMemberAttendanceMonth() {
 
@@ -685,17 +684,10 @@ function renderMemberAttendanceMonth() {
 
   if (!list) return;
 
-  const key = `${memberAttendanceMonth.getFullYear()}-${String(memberAttendanceMonth.getMonth() + 1).padStart(2, '0')}`;
-
-  const records = memberAttendance.filter(record => String(record.classDate || '').startsWith(key));
-
-  $('#member-attendance-month').textContent = memberAttendanceMonth.toLocaleDateString([], { month: 'long', year: 'numeric' });
-
-  $('#member-attendance-count').textContent = String(records.length);
-
-  const now = new Date();
-
-  $('#attendance-next-month').disabled = memberAttendanceMonth.getFullYear() === now.getFullYear() && memberAttendanceMonth.getMonth() === now.getMonth();
+  const records=memberAttendance;
+  $('#member-attendance-month').textContent=memberAttendanceMonth.label;
+  $('#member-attendance-count').textContent=String(records.length);
+  $('#attendance-next-month').disabled=memberAttendanceMonth.key>=monthInfo().key;
 
   if (!records.length) {
 
@@ -830,7 +822,7 @@ function setupMemberPage() {
 
     if (!panel.hidden && currentMember) {
 
-      memberAttendanceMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+      memberAttendanceMonth=monthInfo();
 
       panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
@@ -844,9 +836,8 @@ function setupMemberPage() {
 
 
 
-  $('#attendance-prev-month')?.addEventListener('click', () => { memberAttendanceMonth.setMonth(memberAttendanceMonth.getMonth() - 1); renderMemberAttendanceMonth(); });
-
-  $('#attendance-next-month')?.addEventListener('click', () => { if (!$('#attendance-next-month').disabled) { memberAttendanceMonth.setMonth(memberAttendanceMonth.getMonth() + 1); renderMemberAttendanceMonth(); } });
+  $('#attendance-prev-month')?.addEventListener('click',()=>changeAttendanceMonth(-1));
+  $('#attendance-next-month')?.addEventListener('click',()=>changeAttendanceMonth(1));
 
 
 
@@ -1002,6 +993,11 @@ function isPaymentExempt(member) {
 
 
 
+function isBillablePayer(member) {
+  const state=memberBilling(member);
+  return !isPaymentExempt(member) && profiles.get(member.email)?.category!=='family-covered' && !state.pending && !state.review;
+}
+
 function isPaymentCurrent(member) {
 
   return memberBilling(member).current;
@@ -1122,7 +1118,7 @@ function visibleRoster() {
 
       if (status === 'active' && !(member.active === true && member.archived !== true)) return false;
 
-      if (status === 'past-due' && !(member.active === true && !isPaymentCurrent(member) && member.archived !== true)) return false;
+      if (status === 'past-due' && !(member.active === true && member.archived !== true && isBillablePayer(member) && !isPaymentCurrent(member))) return false;
 
       if (status === 'missing-waiver' && !(member.waiverSigned !== true && !waiverNotRequired(member) && member.archived !== true)) return false;
 
@@ -1158,7 +1154,7 @@ function renderOwnerStats() {
 
   const active = roster.filter(m => m.active === true);
 
-  const billable = active.filter(m => !isPaymentExempt(m));
+  const billable = active.filter(isBillablePayer);
 
   const paid = billable.filter(m => isPaymentCurrent(m));
 
@@ -1216,6 +1212,10 @@ function renderOwnerStats() {
 
 
 
+function canAdjustPayment(member) {
+  return member.archived!==true && isBillablePayer(member);
+}
+
 function statusPills(member) {
 
   const pills = [];
@@ -1224,10 +1224,10 @@ function statusPills(member) {
 
   pills.push(`<span class="status-chip ${member.active ? 'active' : 'paused'}">${member.active ? 'Active' : 'Inactive'}</span>`);
 
-  const paymentClass = !billingReady ? 'pending' : isPaymentCurrent(member) ? 'active' : 'past-due';
-  const paymentLabel = esc(billingReady ? billingText(member) : (ownerBillingLoading ? 'Loading payment status…' : 'Billing unavailable'));
-  const canSetDate = ['owner','developer'].includes(ownerIdentity?.role) && !isPaymentExempt(member)
-    && member.archived !== true && profiles.get(member.email)?.category !== 'family-covered';
+  const state=memberBilling(member);
+  const paymentClass = !billingReady || state.pending || state.review ? 'pending' : state.current ? 'active' : 'past-due';
+  const paymentLabel = esc(ownerIdentity?.role==='coach' ? 'Staff billing only' : billingReady ? billingText(member) : (ownerBillingLoading ? 'Loading payment status…' : 'Billing unavailable'));
+  const canSetDate = ['owner','developer'].includes(ownerIdentity?.role) && canAdjustPayment(member);
   pills.push(canSetDate
     ? `<button class="status-chip payment-date-chip ${paymentClass}" type="button" data-action="set-paid-date" ${!billingReady || quickPaymentBusy ? 'disabled' : ''} title="Click to set the Paid on date" aria-haspopup="dialog" aria-controls="paid-date-dialog" aria-label="${esc('Set paid date for '+(member.name || member.email)+'. '+(billingReady ? billingText(member) : 'Billing unavailable'))}">${paymentLabel}</button>`
     : `<span class="status-chip ${paymentClass}">${paymentLabel}</span>`);
@@ -1285,7 +1285,7 @@ function renderOwnerList(coaches = false) {
       <div class="member-row-actions">
 
         ${canManage ? '<button class="btn btn-mini btn-dark" type="button" data-action="edit">Edit</button>' : ''}
-        ${canManage && !isPaymentExempt(member) && member.archived !== true && profiles.get(member.email)?.category !== 'family-covered' ? `<button class="btn btn-mini btn-dark" style="background:transparent;border-color:${isPaymentCurrent(member) ? '#28613f' : '#71313b'};color:${isPaymentCurrent(member) ? '#a9d8b6' : '#ffb1bb'};box-shadow:none" type="button" data-action="quick-paid" ${!billingReady || quickPaymentBusy ? 'disabled' : ''} title="${isPaymentCurrent(member) ? 'Click to mark unpaid.' : 'Click to mark paid. Click the payment/date badge above to set a Paid on date for month-end expiry.'}" aria-label="${isPaymentCurrent(member) ? 'Paid. Click to mark unpaid.' : 'Unpaid. Click to mark paid.'}">${!billingReady ? (ownerBillingLoading ? 'Loading…' : 'Unavailable') : isPaymentCurrent(member) ? 'Paid' : 'Unpaid'}</button>` : ''}
+        ${canManage && canAdjustPayment(member) ? `<button class="btn btn-mini btn-dark" style="background:transparent;border-color:${isPaymentCurrent(member) ? '#28613f' : '#71313b'};color:${isPaymentCurrent(member) ? '#a9d8b6' : '#ffb1bb'};box-shadow:none" type="button" data-action="quick-paid" ${!billingReady || quickPaymentBusy ? 'disabled' : ''} title="${isPaymentCurrent(member) ? 'Click to mark unpaid.' : 'Click to mark paid. Click the payment/date badge above to set a Paid on date for month-end expiry.'}" aria-label="${isPaymentCurrent(member) ? 'Paid. Click to mark unpaid.' : 'Unpaid. Click to mark paid.'}">${!billingReady ? (ownerBillingLoading ? 'Loading…' : 'Unavailable') : isPaymentCurrent(member) ? 'Paid' : 'Unpaid'}</button>` : ''}
 
         ${member.waiverSigned ? '<button class="btn btn-mini btn-dark" type="button" data-action="view-waiver">Waiver</button>' : ''}
 
@@ -1335,7 +1335,7 @@ function renderPaymentAlerts() {
 
   summary.textContent = alerts.length
 
-    ? `${alerts.length} active account${alerts.length === 1 ? '' : 's'} need payment attention in the loaded roster.`
+    ? `${alerts.length} payer${alerts.length === 1 ? ' needs' : 's need'} payment attention in the loaded roster.`
 
     : 'No active unpaid accounts in the loaded roster.';
 
@@ -1355,7 +1355,21 @@ function renderPaymentAlerts() {
 
 
 
+function lockBillingControls() {
+  const coach=ownerIdentity?.role==='coach';
+  const ready=billingReady && ownerRosterLoaded && !coach;
+  const button=$('#owner-export'),filter=$('#owner-status-filter');
+  if(button){
+    button.disabled=coach?!ownerRosterLoaded:!ready;
+    button.title=coach?'Export matching roster details without billing columns.':ready?'Export only the loaded, matching roster':'Wait for current billing before exporting.';
+  }
+  const due=filter?.querySelector('option[value="past-due"]');
+  if(due)due.disabled=!ready;
+  if(!ready && filter?.value==='past-due')filter.value='all';
+}
+
 function renderOwner() {
+  lockBillingControls();
 
   displayedBillingDate=gymDate();
 
@@ -1381,7 +1395,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshBil
 
 
 
-async function loadOwnerMembers(append = false) {
+async function loadOwnerMembers(append = false,savedChildId=null) {
 
   // The roster remains usable during a rules rollout; kiosk readiness is an
 
@@ -1391,10 +1405,12 @@ async function loadOwnerMembers(append = false) {
 
   // Start independent reads together; optional kiosk data must not delay the roster.
   const directoryRead = kioskModeEnabled ? getDocs(query(collection(db, 'checkInDirectory'), limit(MAX_OWNER_MEMBERS))).catch(error => { window.RRDiagnostics?.report(error,'directory-load',0,{file:'portal.js'}); return null; }) : Promise.resolve(null);
-  ownerBillingLoading = true;
-  const billingRead = loadBillingProfiles().catch(error => window.RRDiagnostics?.report(error,'billing-load',0,{file:'portal.js'})).finally(() => { ownerBillingLoading = false; });
+  ownerBillingLoading = ownerIdentity?.role!=='coach';
+  const pageRead=getDocsFromServer(query(collection(db, 'members'), ...(append && page.cursor ? [startAfter(page.cursor)] : []), limit(MAX_OWNER_MEMBERS)));
+  const billingRead = (ownerBillingLoading?loadBillingProfiles(append?null:pageRead):Promise.resolve()).catch(error => window.RRDiagnostics?.report(error,'billing-load',0,{file:'portal.js'})).finally(() => { ownerBillingLoading = false; });
   const loadingIdentity = ownerIdentity;
-  const snap = await getDocsFromServer(query(collection(db, 'members'), ...(append && page.cursor ? [startAfter(page.cursor)] : []), limit(MAX_OWNER_MEMBERS)));
+  lockBillingControls();
+  const snap = await pageRead;
   if (!loadingIdentity || ownerIdentity !== loadingIdentity) return;
 
   const kioskReady = new Set();
@@ -1430,9 +1446,14 @@ async function loadOwnerMembers(append = false) {
 
   // Names and membership details are already visible. Billing updates them
   // when ready; payment edits remain disabled until the authoritative read ends.
-  await billingRead;
+  const snapshot=await billingRead;
   if (ownerIdentity !== loadingIdentity || ownerMembers !== loadedRoster) return;
   renderOwner();
+  if(snapshot)showFamilyAdmin(ownerIdentity,savedChildId,snapshot,async id=>{
+    invalidateReport();
+    try{await loadOwnerMembers(false,id);}
+    catch(_){flash($('#owner-message'),'Child saved. Refresh the roster and Families to see the new details.','error');}
+  }).catch(error=>window.RRDiagnostics?.report(error,'portal'));
   fillBillingForm($('#add-member-form'),{paid:false,plan:$('#owner-plan').value},ownerMembers);
 }
 
@@ -1578,7 +1599,14 @@ function openEditMember(member) {
 
   $('#edit-member-name').value = member.name || '';
 
-  $('#edit-member-plan').value = member.plan || 'Adult';
+  const program=$('#edit-member-plan');
+  const existingProgram=member.plan||'Adult';
+  program.querySelectorAll('[data-existing]').forEach(option=>option.remove());
+  if(!Array.from(program.options).some(option=>option.value===existingProgram)){
+    const option=new Option(existingProgram==='First Responder'?'Military / First Responder':existingProgram,existingProgram);
+    option.dataset.existing='true';program.add(option);
+  }
+  program.value=existingProgram;
 
   const rankSelect = $('#edit-member-rank');
   const currentRank = member.rank || PENDING_RANK;
@@ -2000,6 +2028,8 @@ function csvCell(value) {
 
 
 function exportRosterCsv() {
+  const coach=ownerIdentity?.role==='coach';
+  if(!ownerRosterLoaded||(!coach&&!billingReady))return false;
 
   const columns = ['Name','Email','Phone','Plan','Rank','Stripes','Active','Paid','Payment Exempt','Coach Access','Waiver','Guardian','Household Email','Emergency Contact','Emergency Phone','Joined'];
 
@@ -2007,7 +2037,7 @@ function exportRosterCsv() {
 
     member.name, member.email, member.phone, member.plan, member.rank, member.stripes,
 
-    member.active ? 'Yes' : 'No', isPaymentCurrent(member) ? 'Yes' : 'No', isPaymentExempt(member) ? 'Yes' : 'No', member.coachAccess ? 'Yes' : 'No', member.plan === 'Parent / Payer' ? 'Non-training parent' : isWaiverExempt(member) ? 'Exempt — Owner' : member.waiverSigned ? 'Yes' : 'No',
+    member.active ? 'Yes' : 'No', memberBilling(member).pending ? 'Pending rate' : memberBilling(member).review ? 'Review' : isPaymentCurrent(member) ? 'Yes' : 'No', isPaymentExempt(member) ? 'Yes' : 'No', member.coachAccess ? 'Yes' : 'No', member.plan === 'Parent / Payer' ? 'Non-training parent' : isWaiverExempt(member) ? 'Exempt — Owner' : member.waiverSigned ? 'Yes' : 'No',
 
     member.guardianName, member.householdEmail, member.emergencyName, member.emergencyPhone,
 
@@ -2015,6 +2045,7 @@ function exportRosterCsv() {
 
   ]);
 
+  if(coach)for(const row of [columns,...rows])row.splice(7,2);
   const csv = [columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
 
   const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }));
@@ -2023,7 +2054,8 @@ function exportRosterCsv() {
 
   link.href = url;
 
-  link.download = `red-road-members-${todayIso()}.csv`;
+  const filtered=$('#owner-search').value.trim()||$('#owner-status-filter').value!=='all'||$('#owner-plan-filter').value!=='all';
+  link.download = `red-road-members${filtered?'-filtered':''}${waiverPages.members.more?'-partial':''}${coach?'-roster-only':''}-${todayIso()}.csv`;
 
   document.body.append(link);
 
@@ -2032,7 +2064,7 @@ function exportRosterCsv() {
   link.remove();
 
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-
+  return true;
 }
 
 
@@ -2073,7 +2105,7 @@ async function authorizeStaffOnce(user) {
   const developer = access.role === 'developer';
   window.RRDiagnostics?.showAdmin(developer);
   showWeeklyEditor(ownerIdentity).catch(() => {});
-  showFamilyAdmin(ownerIdentity).catch(() => {});
+
   if ($('#staff-updates-link')) $('#staff-updates-link').hidden = !['owner','developer'].includes(access.role);
 
   const coach = access.role === 'coach';
@@ -2172,7 +2204,16 @@ async function authorizeStaffOnce(user) {
 
   $('#owner-member-list').setAttribute('aria-busy', 'false');
 
-  setupBillingReport(!coach);
+  setupBillingReport(!coach,snapshot=>{
+    if(!ownerIdentity || ownerIdentity.email!==normalizedEmail(user.email))return;
+    if(snapshot){
+      ownerMembers=ownerMembers.map(person=>{
+        const latest=snapshot.members.get(person.id||person.email);
+        return latest?{...latest,email:latest.email||person.email,id:person.id,kioskReady:person.kioskReady}:null;
+      }).filter(Boolean);
+    }
+    renderOwner();
+  });
   if (!rosterError) clearFlash(loadStatus);
   await extraData;
 
@@ -2206,17 +2247,17 @@ function setupOwnerPage() {
         .find(item => normalizedEmail(item.dataset.memberEmail) === normalizedEmail(email));
       row?.querySelector('[data-action="set-paid-date"]')?.focus({preventScroll:true});
     },
-    onSave: async ({email,paidOn,expectedRevision}) => {
+    onSave: async ({email,paidOn,expectedRevision,action,targetId}) => {
       if (!['owner','developer'].includes(ownerIdentity?.role)) throw Error('Owner or Developer access is required.');
       if (quickPaymentBusy) throw Error('A payment is already saving. Please wait.');
       const member = ownerMembers.find(item => normalizedEmail(item.email) === normalizedEmail(email));
       if (!member) throw Error('This member is no longer in the roster. Cancel and refresh.');
       quickPaymentBusy = true;
       try {
-        const result = await saveMemberPaidDate(member,ownerIdentity.role,paidOn,expectedRevision);
+        const result = await saveMemberPaidDate(member,ownerIdentity.role,paidOn,expectedRevision,{action,targetId});
         Object.assign(member,result.member);
         invalidateReport();
-        flash(ownerMessage,`${member.name || member.email}: Paid on date saved. Paid through ${result.profile.paidThrough}.`);
+        flash(ownerMessage,[member.name||member.email,result.correction?'Date corrected. Original receipt preserved.':result.receipt?'Payment recorded.':'Existing receipt reused.',billingText(member)].join(' · '));
       } finally {
         quickPaymentBusy = false;
         renderOwner();
@@ -2999,9 +3040,9 @@ function setupOwnerPage() {
 
   $('#owner-export')?.addEventListener('click', () => {
 
-    exportRosterCsv();
+    if(!exportRosterCsv())return flash(ownerMessage,'Refresh billing before exporting payment status.','error');
 
-    flash(ownerMessage, `Exported ${visibleRoster().length} matching member records.`);
+    flash(ownerMessage, `Exported ${visibleRoster().length} matching member records from the loaded roster.${waiverPages.members.more?' More members are available.':''}`);
 
   });
 
@@ -3097,7 +3138,7 @@ function setupOwnerPage() {
     try {
 
       await saveMember(member,null,billingIntent(form));
-      showFamilyAdmin(ownerIdentity).catch(() => {});
+
 
       invalidateReport();
 
@@ -3148,7 +3189,7 @@ function setupOwnerPage() {
       if (member.archived === true || isPaymentExempt(member) || profiles.get(member.email)?.category === 'family-covered') return;
       if (!paidDatePicker) return flash(ownerMessage,'Refresh this page to load the payment-date calendar.','error');
       const profile = profiles.get(member.email);
-      paidDatePicker.open({email:member.email,memberName:member.name,currentDate:profile?.paidOn || '',expectedRevision:profile?.revision || 0,trigger:button});
+      paidDatePicker.open({member,email:member.email,memberName:member.name,currentDate:profile?.paidOn || '',expectedRevision:profile?.revision || 0,trigger:button});
       return;
     }
 
@@ -3328,8 +3369,10 @@ function setupOwnerPage() {
 
     try {
 
-      await saveMember(updated, previous, billingIntent(event.currentTarget));
-      showFamilyAdmin(ownerIdentity).catch(() => {});
+      const intent=billingIntent(event.currentTarget);
+    if(intent.keepBilling)updated.paid=previous.paid;
+    await saveMember(updated, previous, intent);
+
 
       invalidateReport();
 

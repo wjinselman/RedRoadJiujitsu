@@ -14,17 +14,23 @@ export function monthInfo(now = new Date()) {
   };
 }
 
-export async function fetchMonth(email, info) {
+export function shiftMonth(info,offset) {
+  const [year,month]=info.key.split('-').map(Number);
+  return monthInfo(new Date(Date.UTC(year,month-1+offset,15,12)));
+}
+
+export async function fetchMonth(email, info,field='memberEmail') {
+  if(!['childId','memberEmail'].includes(field))throw Error('Invalid attendance filter');
   // Existing attendance IDs start with the gym date. Filter by the authenticated
   // email as well, so Firestore can enforce each member's own-record rule.
-  const filters = [where('memberEmail','==',email), where(documentId(),'>=',info.key+'-01_'), where(documentId(),'<',info.next+'-01_')];
+  const filters = [where(field,'==',email), where(documentId(),'>=',info.key+'-01_'), where(documentId(),'<',info.next+'-01_')];
   const result = [];
   let cursor;
   for (;;) {
     const page = await getDocsFromServer(query(collection(db,'attendance'), ...filters, ...(cursor ? [startAfter(cursor)] : []), limit(50)));
     for (const doc of page.docs) {
       const data = doc.data();
-      if (data.memberEmail === email && typeof data.classDate === 'string' && data.classDate.startsWith(info.key+'-')) result.push({id:doc.id,...data});
+      if (data[field] === email && typeof data.classDate === 'string' && data.classDate.startsWith(info.key+'-')) result.push({id:doc.id,...data});
     }
     if (page.docs.length < 50) break;
     cursor = page.docs[page.docs.length-1];
